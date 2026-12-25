@@ -1,1 +1,19 @@
-# MMA-MOD
+# Saints vs. College
+
+A phone football game: the New Orleans Saints against college teams. Unofficial fan project, made-up players, no team logos.
+
+**Play:** https://meztlin.github.io/MMA-MOD/ (hold your phone sideways)
+
+## Stages
+- [x] a. One running play with movement and tackling
+- [ ] b. Passing and defense
+- [ ] c. Full game with rules, clock and kicking
+- [ ] d. All teams and Quick Game
+- [ ] e. Saints Season and saving
+- [ ] f. Art, sound, install and offline play
+
+## Working on it
+- `npm install`, then `npm run dev`. Desktop keys: WASD or arrows, Shift sprint, J juke, K spin, L stiff-arm, Space snap.
+- `npm test` runs the automated tests.
+- `npm run build` writes the site to `docs/`, which GitHub Pages serves. Commit it to publish.
+- Teams live in `src/data/teams.ts`. Game logic is in `src/sim/` (no drawing code); drawing is in `src/render.ts`.
