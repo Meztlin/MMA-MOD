@@ -18,7 +18,7 @@ for (const f of fs.readdirSync(path.join(root, 'data/events'))) assert(scripts.i
 const OUT = ['text', ...OL.STATS, 'money', 'flags', 'into', 'meet', 'bond', 'becomes', 'later', 'moment', 'cause', ...Object.keys(OL.effects)];
 const EVENT = ['make', 'castWhen', 'id', 'age', 'text', 'choices', 'when', 'cast', 'repeat', 'weight', 'followUp', 'theme', 'pool', 'where'];
 const ROLES = ['parent', 'sibling', 'friend', 'rival', 'crush', 'partner', 'spouse', 'ex', 'child', 'pet', 'ally', 'nemesis', 'old friend'];
-const scheduled = new Set(['dream', 'match', 'match-end', 'ath-hearing', 'ath-barred', 'butterflies', 'debt-letter', 'marriage-crisis', 'pol-election', 'choose-path', ...['hero', 'villain', 'hidden'].map(p => `exposed-${p}`), ...Object.keys(OL.origins).map(o => `awaken-${o}`), ...Object.keys(OL.careers).map(c => `start-${c}`)]);
+const scheduled = new Set(['kill', 'raid', 'doomsday', 'wrong', 'dream', 'match', 'match-end', 'ath-hearing', 'ath-barred', 'butterflies', 'debt-letter', 'marriage-crisis', 'pol-election', 'choose-path', ...['hero', 'villain', 'hidden'].map(p => `exposed-${p}`), ...Object.keys(OL.origins).map(o => `awaken-${o}`), ...Object.keys(OL.careers).map(c => `start-${c}`)]);
 const checkText = (id, t) => {
   assert(typeof t === 'string' && t.length > 5, `${id}: missing text`);
   for (const [, k] of t.matchAll(/\{(\w+)\}/g)) assert(['name', 'last', 'country', 'age', 'who', 'role', 'Role', 'job', 'boss', 'crime', 'course', 'alias', 'power', 'element'].includes(k), `${id}: unknown {${k}}`);
@@ -92,7 +92,13 @@ function check(life, where) {
   }
   assert(life.traits.length <= OL.MAX_TRAITS && !life.traits.some(t => life.traits.includes(OL.traits[t].hates)), `${where}: traits clash`);
   // Every state must survive a save and load unchanged.
-  const plain = l => { const c = JSON.parse(JSON.stringify(l)); if (c.past) c.past = JSON.parse(c.past); return c; };
+  const plain = l => JSON.parse(JSON.stringify(l));
+  assert(life.age >= 18 || !life.kills && !life.heat, `${where}: a child is wanted for murder`);
+  assert(Number.isInteger(life.heat) && life.heat >= 0 && life.heat <= 100 && Number.isInteger(life.kills) && life.kills >= 0, `${where}: heat ${life.heat}, kills ${life.kills}`);
+  assert(life.people.every(p => !p.killed || p.age >= 18), `${where}: a child was murdered`);
+  if (life.empire) assert(life.power && life.power.path === 'villain' && Object.values(life.empire).every(n => Number.isInteger(n) && n >= 0), `${where}: empire state is wrong`);
+  assert(OL.bodyAge(life) >= Math.min(20, life.age) && OL.bodyAge(life) <= life.age, `${where}: a body of ${OL.bodyAge(life)}`);
+  assert(JSON.stringify(life).length < 900000, `${where}: the save is ${JSON.stringify(life).length} long`);
   assert.deepStrictEqual(plain(OL.repair(JSON.parse(JSON.stringify(life)))), plain(life), `${where}: changed by save and load`);
 }
 // Uses the menus the way a restless player would. Some lives never open them at all.
@@ -108,7 +114,8 @@ function act(life) {
     const all = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(i => ({ ...i, tab }))));
     assert.equal(new Set(all.map(i => i.id)).size, all.length, 'two menu items share an id');
     all.forEach(i => offered.add(kind(i)));
-    const open = all.filter(i => !i.locked);
+    // A few trips through time are enough, or a life would never end.
+    const open = all.filter(i => !i.locked && !(life.loops > 6 && /^power-back/.test(i.id)));
     if (!open.length) return;
     // Prefer something no life has tried yet, so rare choices get tested too.
     const fresh = open.filter(i => !acted.has(kind(i)));
@@ -118,21 +125,21 @@ function act(life) {
     const it = OL.pick(own.length ? own : fresh.length ? fresh : open);
     const before = life.log.at(-1).lines.length;
     assert(OL.act(life, it.tab, it.id, outcome(life, it.play)), `${it.id}: refused`);
-    if (it.once) assert.equal(OL.menu(life, it.tab).flatMap(g => g.items).some(i => i.id === it.id && !i.locked), false, `${it.id} can be repeated`);
+    if (it.once && !/freeze|twice/.test(it.id)) assert.equal(OL.menu(life, it.tab).flatMap(g => g.items).some(i => i.id === it.id && !i.locked), false, `${it.id} can be repeated`);
     acted.add(kind(it));
-    assert(life.queue.length || it.id === 'power-rewind' || life.log.at(-1).lines.length > before, `${it.id} showed nothing`);
+    assert(life.queue.length || /^power-back/.test(it.id) || life.log.at(-1).lines.length > before, `${it.id} showed nothing`);
     const last = life.log.at(-1).lines.at(-1);
     assert(!/[{}]|undefined|NaN/.test(`${last.t} ${last.c} ${last.r}`.replace(/^undefined /, '').replace(/ undefined/g, '')), `${it.id}: broken text`);
     if (years % 7 === 0) check(life, it.id);
   }
 }
 let lifeCount = 0;
-let rewinds = 0;
+let rewinds = 0, undone = 0;
 const styles = [0, 1, 2, 3].map(() => ({ net: [], age: [] }));
 function live(life) {
   if (!Object.hasOwn(life, 'id')) Object.defineProperty(life, 'id', { value: lifeCount++, enumerable: false });
   for (let turns = 0; life.alive; turns++) {
-    assert(turns < 160, 'a life never ended');
+    assert(turns < 900, 'a life never ended');
     assert(OL.nextYear(life), 'Next Year did nothing');
     years++;
     if (life.queue.length) eventYears++;
@@ -147,20 +154,30 @@ function live(life) {
       const n = OL.pick(open);
       if (OL.events.get(id).make) OL.events.get(id).make(life).choices.forEach(c => checkChoice(id, c));
       if (id === 'match' && now.choices[n].power) moves.add(`${life.career.kind} ${life.power.id}`);
+      const was = life.undo.length !== undefined && years % 5 === 0 && life.power && life.power.id === 'rewind' && JSON.stringify({ ...life, undo: 0, loops: 0 });
       assert(OL.choose(life, n, outcome(life, now.choices[n].play)), `${id}: choice refused`);
+      if (was) { // take it back, and choose again
+        assert(OL.undo(life), `${id}: could not be undone`);
+        assert.deepStrictEqual(JSON.parse(JSON.stringify({ ...life, undo: 0, loops: 0 })), JSON.parse(was), `${id}: undo changed something`);
+        undone++;
+        OL.choose(life, n, null);
+      }
       const last = life.log.at(-1).lines.filter(l => l.k === 'event').at(-1);
       assert(!/[{}]|undefined|someone's own|NaN/.test(last.t + last.r + last.c), `${id}: broken text: ${last.r}`);
       seen.add(id);
       if (years % 7 === 0) check(life, id);
     }
   }
-  // Some players use time rewind to undo their death, when it is ready.
-  if (OL.rand() < 0.5 && !OL.rewindWait(life)) {
-    const age = life.age;
-    const same = JSON.parse(life.past);
-    assert(OL.rewind(life) && life.alive && life.age === age - 1 && life.power.ready === age + 10, 'rewind after death failed');
-    for (const k of ['money', 'stats', 'people', 'moments', 'hobbies']) assert.deepStrictEqual(JSON.parse(JSON.stringify(life[k])), same[k], `rewind changed ${k}`);
-    assert.equal(OL.rewind(life), false, 'rewind has no cooldown');
+  // Some players rewind their own death, straight away and without waiting. You keep what you learned, nothing else.
+  if (life.loops < 12 && OL.rand() < 0.7 && OL.destinations(life).length) {
+    const age = OL.pick(OL.destinations(life));
+    const shot = life.past.find(p => p.age === age);
+    const same = JSON.parse(shot.s);
+    const { smarts } = life.stats;
+    const { loops, power: { level } } = life;
+    assert(OL.travel(life, age) && life.alive && life.age === age && life.loops === loops + 1 && life.power.level === level, 'rewind after death failed');
+    assert(life.stats.smarts >= smarts && life.log.at(-1).age <= age && life.moments.length <= shot.moments + 1 && !life.queue.length, 'rewind left the wrong life');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify([life.people, life.heat, life.kills])), [same.people, same.heat, same.kills], 'rewind changed the past');
     check(life, 'after rewind');
     rewinds++;
     return live(life);
@@ -176,6 +193,7 @@ function live(life) {
 for (let i = 0; i < 40; i++) {
   const life = OL.newLife(OL.randomSetup());
   Object.assign(life, { age: 99, into: 'any' });
+  OL.effects.goal(life, 'old');
   life.stats.health = 100;
   live(life);
 }
@@ -257,6 +275,134 @@ for (const id in OL.powers) for (const sport of Object.values(OL.sports)) for (l
   while (life.queue.length) { seen.add(life.queue[0].id); OL.choose(life, 0); }
   live(life);
 }
+// A villain who means it can rule the world, build the machine and press every button on it.
+const reigns = [];
+for (let i = 0; i < 16; i++) {
+  const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'always' });
+  Object.assign(life.fate, { id: Object.keys(OL.powers)[i % 8] });
+  OL.effects.awaken(life);
+  Object.assign(life, { age: 20, school: null });
+  OL.effects.path(life, 'villain');
+  OL.effects.goal(life, 'world');
+  let pressed = 0, won = 0;
+  while (life.alive && life.loops < 40) {
+    OL.nextYear(life);
+    for (let n = 0; n < 60 && life.alive; n++) {
+      if (life.queue.length) {
+        const { id } = life.queue[0];
+        seen.add(id);
+        const open = OL.pending(life).choices.map((c, k) => c.locked ? -1 : k).filter(k => k >= 0);
+        const button = (i >> 1) % 4;
+        if (id === 'doomsday') pressed++;
+        OL.choose(life, id === 'doomsday' ? button : id === 'vil-doubt' ? 1 : open[0], null);
+        continue;
+      }
+      const all = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(x => ({ ...x, tab })))).filter(x => !x.locked);
+      const next = [life.stats.health < 70 ? 'checkup' : '', life.stats.health < 60 ? 'walk' : '', 'heat-low', 'heat-bribe', 'power-conquer', 'power-doomsday', 'power-machine', 'power-lair', 'power-hire', 'power-train', 'power-push', 'power-menace', 'power-breakout', 'power-rescue'].map(id => all.find(x => x.id === id)).find(Boolean) || all.find(x => /^power-scheme/.test(x.id));
+      if (!next) break;
+      OL.act(life, next.tab, next.id, null);
+      acted.add(kind(next));
+    }
+    if (!won && life.flags['ruled-everything']) won = life.age;
+    if (life.age % 10 === 0) check(life, 'empire');
+  }
+  check(life, 'empire at the end');
+  life.goals.forEach(g => { if (g.done) dreams.add(g.id); });
+  endings.add(OL.summary(life).title);
+  if (won) reigns.push(won);
+  if (life.flags['ended-world']) assert(!OL.heirs(life).length && !life.alive, 'somebody survived the end of the world');
+}
+assert(reigns.length >= 8, `only ${reigns.length} of 16 determined villains ruled the world`);
+reigns.sort((a, b) => a - b);
+// Every power's own moves open at levels 3, 6 and 10, and work. So does a rescue by henchmen.
+for (const id in OL.powers) {
+  const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'always' });
+  life.fate.id = id;
+  OL.effects.awaken(life);
+  life.queue = [];
+  Object.assign(life, { age: 30 });
+  life.power.level = 2;
+  const feats = () => OL.menu(life, 'powers').flatMap(g => g.items).filter(x => /^power-feat-/.test(x.id));
+  assert(feats().length === 3 && feats().every(x => x.locked), `${id} has a move too early`);
+  life.power.level = 10;
+  for (const x of feats()) {
+    assert(OL.act(life, 'powers', x.id), `${x.id} does not work`);
+    acted.add(x.id);
+    life.queue = [];
+    check(life, x.id);
+  }
+  OL.effects.path(life, 'villain');
+  Object.assign(life, { queue: [], prison: { years: 9, served: 0 } });
+  OL.emp(life).men = 40;
+  assert(OL.act(life, 'powers', 'power-rescue'), 'nobody came');
+  assert(life.prison ? OL.emp(life).men === 26 : OL.emp(life).men === 37, 'the rescue made no sense');
+  check(life, 'rescue');
+}
+// Murder: the person is gone, the police care, and time can put it right.
+{
+  const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', parents: 2, powers: 'always' });
+  Object.assign(life.fate, { id: 'rewind' });
+  OL.effects.awaken(life);
+  life.power.level = 10;
+  Object.assign(life, { age: 17, money: 50000 });
+  const mum = life.people[0];
+  assert(!OL.act(life, 'people', `kill-${mum.id}`), 'a child can murder');
+  life.age = 25;
+  mum.age = 55;
+  life.people.push({ id: life.nextId++, role: 'child', name: 'Bo', gender: 'n', age: 9, alive: true, bond: 80 });
+  assert(!OL.menu(life, 'people').flatMap(g => g.items).some(x => x.id === `kill-${life.nextId - 1}`), 'a child can be murdered');
+  assert(OL.act(life, 'people', `kill-${mum.id}`));
+  for (let tries = 0; mum.alive && OL.person(life, mum.id).alive; tries++) {
+    assert(tries < 200);
+    OL.choose(life, 0, { score: 1 });
+    if (OL.person(life, mum.id).alive) OL.undo(life);
+  }
+  assert(life.kills === 1 && life.heat > 0 && life.money > 50000 && life.flags.blood && OL.person(life, mum.id).killed, 'a murder left no trace');
+  check(life, 'murder');
+  assert(OL.undo(life) && OL.person(life, mum.id).alive && !life.kills && !life.heat, 'undo did not bring the victim back');
+  OL.effects.kill(life, true, mum.id);
+  life.queue = [];
+  assert(OL.act(life, 'powers', `power-save-${mum.id}`) && OL.person(life, mum.id).alive && !life.kills, 'nobody was saved');
+  check(life, 'saved');
+}
+// A dozen murders in a row never start or end with the same words.
+{
+  const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'never' });
+  const told = new Set();
+  for (let i = 0; i < 20; i++) {
+    Object.assign(life, { age: 25 + (i >> 2), did: {}, heat: 0, queue: [] });
+    life.stats.health = 90;
+    assert(OL.act(life, 'activities', ['victim-stranger', 'victim-neighbour', 'victim-target'][i % 3]));
+    const { who } = life.queue[0];
+    OL.choose(life, 0, { score: 1 });
+    const { t, r } = life.log.at(-1).lines.findLast(l => l.k === 'event');
+    const blank = x => x.replaceAll(OL.person(life, who).name, '*');
+    assert(!told.has(blank(r)) || i >= 14, `murder ${i + 1} ends like an earlier one: ${r}`);
+    if (i < 12) assert(!told.has(blank(t)), `murder ${i + 1} starts like an earlier one: ${t}`);
+    told.add(blank(r)).add(blank(t));
+  }
+  assert.equal(new Set(life.moments.filter(m => /^Murdered/.test(m.t)).map(m => m.t)).size, 20, 'the same person was murdered twice');
+}
+// A master of time can go back to any age, every year, as often as they like.
+{
+  const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'always' });
+  Object.assign(life.fate, { id: 'rewind', age: 3 });
+  OL.effects.goal(life, 'again');
+  const year = () => { do OL.nextYear(life); while (!life.alive && OL.travel(life, OL.destinations(life)[0])); while (life.queue.length) OL.choose(life, 0); if (!life.alive) OL.undo(life); };
+  while (life.age < 60) { year(); if (life.power) life.power.level = 10; life.stats.health = 100; }
+  life.queue = [];
+  life.money = 5e6;
+  life.stats.smarts = 99;
+  const ages = OL.destinations(life);
+  assert(ages.length >= 18 && ages.includes(0) && ages.includes(5) && ages.includes(59), `can only reach ${ages}`);
+  for (const age of [59, 30, 5, 0]) {
+    assert(OL.act(life, 'powers', `power-back-${age}`), `could not go back to ${age}`);
+    assert(life.age === age && life.money >= 5e6 && life.stats.smarts === 99 && life.power.level === 10, `arrived at ${age} with nothing`);
+    check(life, `back at ${age}`);
+  }
+  live(life);
+}
+
 // The setting: Never means never, Always means everyone, Random means a few.
 const share = powers => { let n = 0; for (let i = 0; i < 2000; i++) n += !!OL.newLife({ ...OL.randomSetup(), powers }).fate; return n / 2000; };
 assert.equal(share('never'), 0);
@@ -404,7 +550,8 @@ console.log(`Age at death: 10% ${at(ages, .1)}, median ${at(ages, .5)}, 90% ${at
 console.log(`${acted.size} kinds of action, all used.`);
 styles.forEach((s, i) => { s.net.sort((a, b) => a - b); s.age.sort((a, b) => a - b); console.log(`  ${i} actions a year: median age ${at(s.age, .5)}, net worth 10% ${OL.cash(at(s.net, .1))}, median ${OL.cash(at(s.net, .5))}, 90% ${OL.cash(at(s.net, .9))}`); });
 console.log(`Trying for a career from birth (started/reached the top): ${ambition.join(', ')}.`);
-console.log(`Superpowers: ${[...OL.events.values()].filter(e => ['powers', 'hero', 'villain', 'hidden'].includes(e.theme)).length} events, ${endings.size} endings seen, ${rewinds} deaths undone. Random setting gave powers to ${Math.round(some * 100)}%.`);
+console.log(`Superpowers: ${[...OL.events.values()].filter(e => ['powers', 'hero', 'villain', 'hidden'].includes(e.theme)).length} events, ${endings.size} endings seen, ${rewinds} deaths and ${undone} choices undone. Random setting gave powers to ${Math.round(some * 100)}%.`);
 console.log(`A focused life earns each trait at age: ${Object.entries(earned).map(([t, a]) => `${t} ${a}`).join(', ')}.`);
 console.log(`Depth: ${traitsSeen.size} traits earned, ${dreams.size} of ${Object.keys(OL.goals).length} dreams came true, ${moves.size} power moves in sport, ${played.size} minigames.`);
+console.log(`Determined villains: ${reigns.length} of 16 ruled the world, half of them by ${reigns[reigns.length >> 1]}.`);
 console.log(`Years with an event: ${Math.round(eventYears / years * 100)}%.`);

@@ -2,18 +2,19 @@
 (() => {
   // Which habit an action builds. The first pattern that matches its id counts.
   OL.habits = [
+    [/^(kill|victim)-/, 'blood'],
     [/^(study|books|evening|teacher|hobby-(chess|writing)|politician-law|school-exam)/, 'mind'],
     [/^(mingle|date|flatter|babble|royal-(ribbon|ball)|politician-doors|actor-audition)/, 'charm'],
-    [/^(trip|skive|escape|driving|power-(push|use|breakout)|athlete-compete)/, 'bold'],
+    [/^(trip|skive|escape|driving|power-(push|use|breakout|rescue)|athlete-compete)/, 'bold'],
     [/^(work-hard|ask-promotion|business-(launch|team)|athlete-train|musician-tour)/, 'grind'],
     [/^(coast|walk|therapy|crime-low|power-lay-low)/, 'ease'],
     [/^(gym|yard|wobble|hobby-sport|checkup|power-train)/, 'body'],
     [/^(hobby-(music|acting|painting)|musician-(gig|song)|actor-class)/, 'art'],
     [/^(hobby-(cooking|garden)|pet)/, 'home'],
     [/^(time|gift|teach|help|hug|letter|reconnect|propose)/, 'love'],
-    [/^(neighbour|volunteer|donate|behave|truce|royal-charity|power-patrol)/, 'kind'],
-    [/^(argue|prank|scream|power-scheme|crime-turf)/, 'cruel'],
-    [/^(crime-|politician-lobby)/, 'crook'],
+    [/^(neighbour|volunteer|donate|behave|truce|royal-charity|power-(patrol|mission|save))/, 'kind'],
+    [/^(argue|prank|scream|wrong|power-(scheme|menace|conquer|machine)|crime-turf)/, 'cruel'],
+    [/^(crime-|heat-|politician-lobby)/, 'crook'],
   ];
 
   // at: how much of a habit earns the trait. check: the stat checks it helps, by 12. hates: the trait it rules out.
@@ -29,6 +30,7 @@
     heart: { name: 'Big Heart', habit: 'love', at: 44, text: 'The people you love never drift away by themselves.', gain: 'You own forty birthday cards, ready to go. You have a big heart now.' },
     good: { name: 'Good Egg', habit: 'kind', at: 32, check: ['karma'], hates: 'ruthless', text: 'People believe you: better odds on Karma.', gain: 'A lost child, a lost dog and a lost tourist all come to you in one day. You are a good egg now.' },
     ruthless: { name: 'Ruthless', habit: 'cruel', at: 18, hates: 'good', text: 'A quarter more money from your schemes and deals, but bonds fade faster.', gain: 'You win an argument with a door. The door apologises. You are ruthless now.' },
+    cold: { name: 'Cold Blood', habit: 'blood', at: 6, text: 'Better odds on every murder, and no guilt afterwards.', gain: 'You wash your hands, look in the mirror and feel nothing at all. You check again. You are cold-blooded now.' },
     fingers: { name: 'Light Fingers', habit: 'crook', at: 13, text: 'Better odds on every crime.', gain: 'You get home and find a watch in your pocket. You do not remember it. You have light fingers now.' },
   };
   OL.MAX_TRAITS = 5;
@@ -56,6 +58,8 @@
     trips: { name: 'See the world: five big trips', from: 18, to: 80, done: l => (l.deeds.trips || 0) >= 5, show: l => `${l.deeds.trips || 0} of 5`, start: 'You buy a map and a lot of pins.' },
     crown: { name: 'Pull off the crime of the century', from: 18, to: 65, done: l => l.flags['did-bank'] || top('crime')(l), start: 'You buy a turtleneck. Nobody asks why.' },
     master: { name: 'Master my power', from: 5, to: 80, when: l => !!l.power, done: l => !!l.power && l.power.level >= 10, show: l => `Level ${l.power ? l.power.level : 0} of 10`, start: 'You stand on a hill at dawn. You feel ridiculous, and enormous.' },
+    world: { name: 'Rule the entire world', from: 13, to: 80, when: l => !!l.power && l.power.path === 'villain', done: l => l.flags['ruled-everything'], show: l => `${OL.emp(l).lands} of 6 places taken`, start: 'You buy a globe, and a small flag, and then five hundred more small flags.' },
+    again: { name: 'Go back and get it right', from: 5, to: 99, when: l => !!l.power && l.power.id === 'rewind', done: l => l.loops >= 3, show: l => `Rewound ${Math.min(3, l.loops)} of 3 times`, start: 'You make a list of everything you would do differently. You buy a second notebook.' },
     old: { name: 'Live to see 90', from: 40, to: 80, done: l => l.age >= 90, show: l => `Age ${l.age} of 90`, start: 'You switch to the good butter anyway.' },
     peace: { name: 'Be properly happy', from: 18, to: 99, done: l => l.stats.happiness >= 92, show: l => `Happiness ${l.stats.happiness} of 92`, start: 'You write it on the calendar, on no particular day.' },
   };
@@ -91,7 +95,15 @@
     { id: 'master', name: 'Mastery', text: 'Reach level 10 with a power', when: l => !!l.power && l.power.level >= 10 },
     { id: 'legend', name: 'World Legend', text: 'Reach the top hero rank', when: l => !!l.power && l.power.path === 'hero' && l.power.rep >= 80 },
     { id: 'nightmare', name: 'Nightmare of Nations', text: 'Reach the top villain rank', when: l => !!l.power && l.power.path === 'villain' && l.power.rep >= 80 },
-    { id: 'rewind', name: 'Not Today', text: 'Use time rewind', when: l => !!l.power && l.power.id === 'rewind' && l.power.ready > 0 },
+    { id: 'rewind', name: 'Not Today', text: 'Use time rewind', when: l => l.loops > 0 },
+    { id: 'loops', name: 'Haven\'t We Met?', text: 'Rewind time 50 times in one life', when: l => l.loops >= 50 },
+    { id: 'young', name: 'Good Genes, Honest', text: 'Be 90 in a body under 40', when: l => l.age >= 90 && OL.bodyAge(l) < 40 },
+    { id: 'saved', name: 'Not on My Watch', text: 'Bring somebody back', when: l => l.flags['saved-someone'] },
+    { id: 'murder', name: 'Nobody Saw Anything', text: 'Get away with a murder', when: l => l.kills > 0 },
+    { id: 'cold', name: 'Cold Case', text: 'Murder ten people without a criminal record', when: l => l.kills >= 10 && !l.flags.record },
+    { id: 'president', name: 'Hail to the Chief', text: 'Murder a president', when: l => l.flags['killed-president'] },
+    { id: 'world', name: 'Mine, All of It', text: 'Rule the whole world', when: l => l.flags['ruled-everything'] },
+    { id: 'doom', name: 'The Big Red One', text: 'End the world', when: l => l.flags['ended-world'] },
   ];
 
   // The minigames. how: shown before playing. stat: what makes it easier when an action names none.
@@ -119,7 +131,7 @@ OL.actionGames = {
   study: 'quiz', skive: 'dodge', 'work-hard': 'memory', 'ask-promotion': 'nerve', gym: 'balance', yard: 'balance', driving: 'dodge', escape: 'dodge', evening: 'quiz',
   'hobby-music': 'rhythm', 'hobby-acting': 'memory', 'hobby-sport': 'catch', 'hobby-chess': 'quiz', 'hobby-cooking': 'timing',
   'crime-sweets': 'dodge', 'crime-wallet': 'timing', 'crime-scam': 'nerve', 'crime-car': 'safe', 'crime-house': 'safe', 'crime-bank': 'safe',
-  'power-train': 'aim', 'power-push': 'balance', 'power-patrol': 'dodge', 'power-scheme': 'safe', 'power-fight': 'aim', 'power-breakout': 'dodge',
+  'power-train': 'aim', 'power-push': 'balance', 'power-patrol': 'dodge', 'heat-frame': 'quiz', 'power-fight': 'aim', 'power-breakout': 'dodge',
   'athlete-train': 'balance', 'musician-gig': 'rhythm', 'musician-song': 'rhythm', 'actor-class': 'memory', 'actor-audition': 'memory',
   'politician-law': 'quiz', 'politician-run': 'nerve', 'business-launch': 'timing', 'crime-racket': 'dodge', 'crime-turf': 'aim', 'royal-ball': 'rhythm',
 };

@@ -33,6 +33,10 @@
 
   // Added to the odds of any choice with win and lose.
   OL.edge = (life, e) => {
+    if (e.id === 'kill') { // some people are much harder to surprise
+      const p = OL.person(life, life.queue[0] && life.queue[0].who);
+      return (OL.hasTrait(life, 'cold') ? 12 : 0) - ((p && OL.victims[p.role] || {}).hard || 0);
+    }
     if (e.pool !== 'interview' || !life.applying) return 0;
     return 15 - (OL.jobs[life.applying].hard || 0) - (life.flags.record ? 25 : 0) + (life.degrees.length ? 5 : 0);
   };
@@ -99,6 +103,8 @@
     sentence(life, times) {
       const charge = life.charge;
       life.charge = null;
+      delete life.flags.blood; // tried once, never again
+      life.heat = times ? 0 : Math.floor(life.heat / 2);
       if (charge && times) startSentence(life, Math.max(1, Math.round(OL.crimes[charge.id].sentence * times)));
     },
     parole(life, years) { if (life.prison) life.prison.years = Math.max(life.prison.served + 1, life.prison.years + years); },
@@ -248,7 +254,7 @@
         note(life, `${ill.name}: gone. It leaves without a note.`);
       }
     }
-    const risk = 3 + Math.max(0, life.age - 50) * 0.12 + (50 - life.stats.fitness) * 0.04;
+    const risk = 3 + Math.max(0, OL.bodyAge(life) - 50) * 0.12 + (50 - life.stats.fitness) * 0.04;
     if (life.age >= 3 && chance(risk)) {
       const open = Object.keys(OL.illnesses).filter(id => life.age >= OL.illnesses[id].from && !life.ills.includes(id));
       if (open.length) {
@@ -300,6 +306,7 @@
     yearMoney(life);
     yearPeople(life);
     yearCrime(life);
+    OL.yearLaw(life);
     yearHealth(life);
     if (life.alive) OL.yearPower(life);
   };
@@ -505,6 +512,9 @@
     return list;
   }
 
+  // Small cruelties, for anyone who does not want to go all the way.
+  const wrong = (life, p) => item(life, `wrong-${p.id}`, 'Do something awful', () => { life.queue.push({ id: 'wrong', who: p.id }); }, { who: p.id, note: 'Rumours, theft, blackmail' });
+
   function peopleMenu(life) {
     const groups = [];
     if (life.age >= 5 && !life.prison) {
@@ -524,7 +534,7 @@
     const order = ['spouse', 'partner', 'child', 'parent', 'sibling', 'crush', 'ally', 'friend', 'nemesis', 'rival', 'pet', 'old friend', 'ex'];
     for (const p of OL.living(life).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role))) {
       groups.push({ id: `person-${p.id}`, title: p.name, note: `${cap(OL.roleLabel(p))}, ${p.age}`, bond: p.bond, fold: true, person: p,
-        intro: (OL.supers.find(s => s.name === p.name) || {}).about, mem: p.mem, items: personItems(life, p) });
+        intro: (OL.supers.find(s => s.name === p.name) || {}).about, mem: p.mem, items: [...personItems(life, p), ...(life.age >= 10 && !life.prison && !['pet', 'nemesis'].includes(p.role) && (p.age >= 12 || life.age < 18) ? [wrong(life, p)] : []), ...(OL.canKill(life, p) ? [OL.killItem(life, p)] : [])] });
     }
     return groups;
   }
@@ -660,12 +670,14 @@
     if (life.age >= 10) {
       groups.push({ id: 'crime', title: 'Crime', fold: true, note: 'Bad for your karma', intro: kid ? 'Under 18, getting caught means community service.' : 'Getting caught means court, and maybe prison.',
         items: Object.entries(OL.crimes).filter(([, c]) => life.age >= c.age).map(([id, c]) => item(life, `crime-${id}`, c.name, () => {
-          if (won(clamp(c.ease + 20 + life.stats[c.stat] * 0.6 + (OL.hasTrait(life, 'fingers') ? 12 : 0), 5, 90))) return { text: c.win, flags: `did-${id}`, money: int(...c.loot), karma: -Math.min(20, 4 + c.sentence * 2), happiness: 3 };
+          if (won(clamp(c.ease + 20 + life.stats[c.stat] * 0.6 + (OL.hasTrait(life, 'fingers') ? 12 : 0), 5, 90))) return { text: c.win, flags: `did-${id}`, money: int(...c.loot), karma: -Math.min(20, 4 + c.sentence * 2), heat: c.sentence * 2, happiness: 3 };
           if (kid) return { text: 'You are caught at once. You spend forty Saturdays scraping gum off a bridge.', karma: -4, happiness: -9 };
           life.charge = { id };
           OL.queuePool(life, 'court');
         })) });
     }
+    if (!kid) groups.push(OL.murderGroup(life));
+    groups.push(...OL.policeGroup(life));
     return groups;
   }
 

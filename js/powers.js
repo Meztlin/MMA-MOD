@@ -3,13 +3,12 @@
   const { clamp, chance, won, note, item, addPerson, line } = OL.kit;
   const { int, pick } = OL;
   const POWER_CHANCE = 8; // per cent, when the setting is Random
-  const REWIND_WAIT = 10; // years
 
   const def = life => OL.powers[life.power.id];
   const weak = life => def(life).weak.when(life);
   const inCostume = life => ['hero', 'villain'].includes(life.power.path);
   OL.powerName = life => def(life).name + (life.power.kind ? ` (${life.power.kind})` : '');
-  OL.powerOdds = life => life.power ? clamp(28 + life.power.level * 6 - (weak(life) ? 25 : 0), 5, 92) : 5;
+  OL.powerOdds = life => life.power ? clamp(30 + life.power.level * 6.5 - (weak(life) ? (life.power.level >= 10 ? 8 : 25) : 0), 5, 97) : 5;
   OL.rank = life => inCostume(life) ? OL.ranks[life.power.path][Math.min(4, Math.floor(life.power.rep / 20))] : '';
   OL.powerWords = life => ({
     alias: (life.power && life.power.alias) || 'nobody in particular',
@@ -49,17 +48,20 @@
       if (!life.fate) return;
       const { id, origin } = life.fate;
       life.fate = null;
-      life.power = { id, origin, kind: OL.powers[id].kinds ? pick(OL.powers[id].kinds) : '', level: 1, xp: 0, path: '', alias: '', secret: 100, exposed: false, rep: 0, ready: 0 };
+      life.power = { id, origin, kind: OL.powers[id].kinds ? pick(OL.powers[id].kinds) : '', level: 1, xp: 0, path: '', alias: '', secret: 100, exposed: false, rep: 0, fame: 0 };
       life.moments.push({ age: life.age, t: `Discovered a power: ${OL.powers[id].name.toLowerCase()}.` });
     },
     path(life, path) {
       const p = life.power;
       if (!p || p.path === path) return;
       p.rep = p.path ? Math.floor(p.rep / 3) : 0;
+      if (p.path === 'villain' && OL.emp(life).lands) note(life, 'Your henchmen retrain as nurses. Everything you took goes back to whoever had it before.');
       p.path = path;
+      life.empire = path === 'villain' ? { men: 0, lair: 0, lands: 0, machine: 0 } : null;
       if (path === 'hidden') return;
       p.alias = pick(def(life).masks.filter(m => m !== p.alias));
       p.rep = Math.max(p.rep, 8);
+      p.fame = p.rep;
       life.moments.push({ age: life.age, t: `Became the ${path} called ${p.alias}.` });
     },
     training(life, n) {
@@ -87,41 +89,24 @@
       life.power.exposed = true;
       life.moments.push({ age: life.age, t: 'The world found out about my power.' });
     },
-    losePower(life) { life.power = null; life.past = null; },
+    losePower(life) { life.power = null; life.empire = null; },
   });
-
-  // ---------- time rewind ----------
-  OL.rewindWait = life => !life.power || life.power.id !== 'rewind' ? 'Not your power'
-    : life.age < life.power.ready ? `Ready again at age ${life.power.ready}` : !life.past ? 'Live another year first' : '';
-  // Puts everything back to how it was just before the last Next Year. Works after death too.
-  OL.rewind = life => {
-    if (OL.rewindWait(life)) return false;
-    const ready = life.age + REWIND_WAIT;
-    Object.assign(life, JSON.parse(life.past), { past: null });
-    life.power.ready = ready;
-    note(life, 'KCOT-KCIT! The year folds up like a map. You are back where you were, and only you remember.');
-    return true;
-  };
-  // Kept as text, so a saved year can never be changed by accident.
-  OL.remember = life => {
-    if (life.power && life.power.id === 'rewind') life.past = JSON.stringify({ ...life, past: null });
-  };
 
   // ---------- every year ----------
   OL.yearPower = life => {
-    if (life.prison) return;
+    if (life.prison) return OL.yearEmpire(life);
     if (life.fate && life.age >= life.fate.age) life.queue.push({ id: `awaken-${life.fate.origin}` });
     const p = life.power;
     if (!p) return;
     if (!p.exposed) p.secret = clamp(p.secret + 1);
     if (p.id === 'healing') life.stats.health = clamp(life.stats.health + Math.ceil(p.level / 3));
     if (!p.path && life.age >= 13) life.queue.push({ id: 'choose-path' });
-    if (inCostume(life)) p.rep = clamp(p.rep - int(0, 1));
-    if (p.path === 'villain' && p.exposed && life.age >= 18 && !life.charge && chance(12)) {
-      life.charge = { id: 'villainy' };
-      note(life, 'Nine helicopters, one net. The net does it.');
-      OL.queuePool(life, 'court');
+    if (inCostume(life)) {
+      p.rep = clamp(p.rep - int(0, 1));
+      p.fame = Math.min(p.rep, p.fame + 20);
     }
+    if (p.path === 'villain' && p.exposed) OL.effects.heat(life, 8);
+    OL.yearEmpire(life);
   };
 
   // ---------- menu ----------
@@ -132,7 +117,7 @@
     const d = def(life);
     const it = (id, label, run, more) => item(life, `power-${id}`, label, run, more);
     const gain = () => int(44, 64) - p.level * 2;
-    const maxed = p.level >= 10 ? 'Already mastered' : '';
+    const maxed = p.level >= 10;
     const facts = [
       ['Level', p.level < 10 ? `${p.level} of 10 (${p.xp}% to next)` : '10, mastered'],
       ['Secret identity', p.exposed ? 'Exposed' : p.secret],
@@ -141,22 +126,18 @@
       ['Weakness', weak(life) ? 'Active now' : 'Under control'],
     ];
     const groups = [{ id: 'power', title: OL.powerName(life), facts, intro: `Weakness: ${d.weak.text[0].toLowerCase()}${d.weak.text.slice(1)}`, items: [
-      ...(p.id === 'rewind' ? [it('rewind', 'Undo the last year', () => { OL.rewind(life); return null; }, { sure: true, note: `Then wait ${REWIND_WAIT} years to do it again`, locked: OL.rewindWait(life) })] : []),
-      it('train', 'Train in secret', () => ({ text: pick(TRAIN), training: gain(), fitness: 2, happiness: -1 }), { locked: maxed }),
+      ...(maxed ? [] : [it('train', 'Train in secret', () => ({ text: pick(TRAIN), training: gain(), fitness: 2, happiness: -1 }))]),
       ...(life.prison ? [it('breakout', 'Break out of prison', () => won(OL.powerOdds(life) - 15)
         ? { text: `${d.sound} There is a hole in the wall, and it is shaped like you.`, escape: true, secret: -30, happiness: 12, moment: 'Broke out of prison with a superpower.' }
-        : { text: 'The walls are lined with something that hums. You get a lump on your head and more time.', parole: 2, health: -5, happiness: -6 })] : []),
+        : { text: 'The walls are lined with something that hums. You get a lump on your head and more time.', parole: 2, health: -5, happiness: -6 }), ...(p.path === 'villain' ? [OL.rescueItem(life, it)] : [])] : []),
     ] }];
+    const own = groups[0]; // the power's own page
+    if (p.id === 'rewind') groups.unshift(...OL.timeGroups(life, it));
     if (life.prison) return groups;
-    groups[0].items.push(it('push', 'Push your limits in the open', () => won(OL.powerOdds(life) + 15)
+    if (!maxed) own.items.push(it('push', 'Push your limits in the open', () => won(OL.powerOdds(life) + 15)
       ? { text: 'You go further than ever before. Somebody\'s dog sees everything.', training: gain() + 18, secret: -7, happiness: 4 }
-      : { text: 'It gets away from you. You wake up in a hedge, in a different postcode.', training: 10, secret: -9, health: -8 }, { locked: maxed }));
-    groups[0].items.push(it('lay-low', 'Protect your secret', () => ({ text: pick(['You buy thick glasses and trip over in public. It is very convincing.', 'You are seen losing an arm wrestle to a child.', 'You start a rumour that you are allergic to capes.']), secret: 18, happiness: -2 }), { locked: p.exposed ? 'Everyone knows' : '' }));
-
-    groups.push({ id: 'everyday', title: 'Use it in everyday life', fold: true, note: 'Helpful, but risky for your secret',
-      items: d.uses.filter(u => !u.when || u.when(life)).map(u => it(`use-${u.id}`, u.label, () => chance(OL.powerOdds(life) + 35)
-        ? { ...u.out, secret: -u.secret, training: 6 }
-        : { text: 'It goes wrong halfway, in front of a bus queue. Nine people saw. One was filming.', secret: -u.secret * 2, happiness: -5, health: -2 }, { note: `Secret −${u.secret}` })) });
+      : { text: 'It gets away from you. You wake up in a hedge, in a different postcode.', training: 10, secret: -9, health: -8 }));
+    own.items.push(it('lay-low', 'Protect your secret', () => ({ text: pick(['You buy thick glasses and trip over in public. It is very convincing.', 'You are seen losing an arm wrestle to a child.', 'You start a rumour that you are allergic to capes.']), secret: 18, happiness: -2 }), { locked: p.exposed ? 'Everyone knows' : '' }));
 
     if (inCostume(life)) {
       const hero = p.path === 'hero';
@@ -165,9 +146,7 @@
         ? it('patrol', 'Go on patrol', () => won(OL.powerOdds(life) + 10)
           ? { text: pick(['You stop a runaway tram with one hand and sign a cast with the other.', 'You foil a jewel thief, return a lost child and rescue the same cat twice.', 'A bank robber sees you, sighs and puts it all back.']), rep: 10, karma: 5, secret: -5, training: 10, happiness: 5 }
           : { text: 'You save the day, but not the day\'s windows. The mayor sends an invoice.', rep: -3, health: -5, secret: -6 })
-        : it('scheme', 'Carry out a scheme', () => won(OL.powerOdds(life) + 5)
-          ? { text: pick(['You steal the town clock and rent it back by the hour.', 'You hold the city\'s teabags to ransom. It takes four minutes.', 'You empty a vault and leave a review.']), rep: 11, money: life.age < 18 ? 200 : 4000 * p.level, karma: -9, secret: -6, training: 10, happiness: 5 }
-          : { text: 'Your monologue goes on too long. Everyone has left, including the hostage.', rep: -3, health: -5, secret: -6 })];
+        : it('menace', 'Menace the public', () => ({ text: pick(['You stand on a roof in the rain, laughing, until the news arrives.', 'You steal every left shoe in the city. Nobody can prove anything. Nobody can go anywhere either.', 'You walk slowly down the high street in your cape. Shops close behind you, one by one.']), rep: 7, karma: -4, secret: -3, heat: 5, happiness: 3, training: 6 }))];
       if (foe) {
         work.push(it('fight', `Face ${foe.name}`, () => won(OL.powerOdds(life))
           ? { text: `${d.sound} It lasts nine minutes and ruins a fountain. {who} limps away, impressed.`, rep: 15, bond: 8, health: -4, training: 16, secret: -6, happiness: 8 }
@@ -178,14 +157,25 @@
         return { text: 'You are now {alias}. The old costume becomes a tablecloth.', secret: 8, rep: -4 };
       }));
       groups.push({ id: 'costume', title: hero ? 'Hero work' : 'Villainy', items: work });
+      if (hero) groups.push({ id: 'missions', title: 'Missions', fold: true, note: `${OL.missions.filter(m => m.rank <= OL.tier(life)).length} of ${OL.missions.length} open to you`, intro: 'A bigger reputation brings bigger emergencies.', items: OL.missions.map(m => OL.schemeItem(life, it, m, 'mission')) });
+      else groups.push(...OL.villainGroups(life, it));
     }
-    if (life.age >= 13) groups.push({ id: 'path', title: 'Your path', items: [it('path', 'Rethink your path', () => { life.queue.push({ id: 'choose-path' }); }, { note: 'Hero, villain or hidden. Changing costs most of your reputation' })] });
+
+    groups.push({ id: 'feats', title: 'Signature moves', fold: true, note: `${d.feats.filter(f => p.level >= f.at).length} of ${d.feats.length} unlocked`, intro: 'One at level 3, one at 6 and one at 10. They always work.',
+      items: d.feats.map(f => it(`feat-${f.id}`, f.label, () => ({ ...f.out, secret: f.out.forget ? undefined : -5, training: 10 }), { note: [f.out.money && `Worth ${OL.cash(f.out.money)}`, f.out.again && 'Do everything again this year', f.out.younger && `${f.out.younger} years younger`, f.out.forget && 'Clears your name completely'].filter(Boolean).join(''), locked: p.level < f.at ? `Unlocks at level ${f.at}` : f.adult && life.age < 18 ? 'You can do this at 18' : '' })) });
+    if (p.id === 'rewind' || p.id === 'healing') groups.push(...OL.saveGroup(life, it, p.id === 'rewind' ? 4 : 7));
+
+    groups.push({ id: 'everyday', title: 'Use it in everyday life', fold: true, note: 'Helpful, but risky for your secret',
+      items: d.uses.filter(u => !u.when || u.when(life)).map(u => it(`use-${u.id}`, u.label, () => chance(OL.powerOdds(life) + 35)
+        ? { ...u.out, ...(u.out.money && { money: Math.round(u.out.money * (1 + p.level) / 2) }), secret: -u.secret, training: 6 }
+        : { text: 'It goes wrong halfway, in front of a bus queue. Nine people saw. One was filming.', secret: -u.secret * 2, happiness: -5, health: -2 }, { note: `Secret −${u.secret}` })) });
+    if (life.age >= 13) groups.push({ id: 'path', title: 'Your path', items: [it('path', 'Rethink your path', () => { life.queue.push({ id: 'choose-path' }); }, { note: 'Hero, villain or hidden. Changing costs most of your reputation, and any empire' })] });
     return groups;
   };
 
   OL.ending = life => {
     if (!life.power) return null;
-    const e = OL.endings.find(x => x.path === (life.power.path || 'hidden') && x.when(life.power));
+    const e = OL.endings.find(x => (!x.path || x.path === (life.power.path || 'hidden')) && x.when(life.power, life));
     return { title: e.title, text: OL.fill(life, e.text) };
   };
 
@@ -200,11 +190,7 @@
     life.power = {
       id: p.id, origin: p.origin, kind: kinds ? (kinds.includes(p.kind) ? p.kind : kinds[0]) : '',
       level: whole(p.level, 1, 10), xp: whole(p.xp, 0, 99), path: ['hero', 'villain', 'hidden'].includes(p.path) ? p.path : '', alias: str(p.alias, 40),
-      secret: whole(p.secret, 0, 100), exposed: p.exposed === true, rep: whole(p.rep, 0, 100), ready: whole(p.ready, 0, 200),
+      secret: whole(p.secret, 0, 100), exposed: p.exposed === true, rep: whole(p.rep, 0, 100), fame: whole(p.fame === undefined ? p.rep : p.fame, 0, 100),
     };
-    if (p.id !== 'rewind' || typeof raw.past !== 'string') return;
-    let past = null;
-    try { past = OL.repair({ ...JSON.parse(raw.past), past: null }); } catch { /* damaged: lose the rewind, keep the life */ }
-    if (past && past.power && past.power.id === 'rewind') life.past = JSON.stringify(past);
   };
 })();

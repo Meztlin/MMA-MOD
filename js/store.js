@@ -18,7 +18,8 @@
       const life = OL.repair(parse(text));
       return life ? { life } : { damaged: text };
     },
-    save: (n, life) => write(key(n), JSON.stringify(life)),
+    // When the device is full, a time traveller loses the oldest years to go back to rather than the save itself.
+    save: (n, life) => write(key(n), JSON.stringify(life)) || write(key(n), JSON.stringify({ ...life, past: life.past.slice(-3), undo: [] })),
     remove(n) { try { localStorage.removeItem(key(n)); } catch { /* nothing stored */ } },
     encode: life => JSON.stringify({ app: 'origin-life', life }),
     decode(text) {

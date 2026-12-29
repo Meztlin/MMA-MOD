@@ -2,11 +2,13 @@
 
 A funny life simulator for phones. One tap, one year. Plain HTML, CSS and JavaScript, with no accounts, ads or server. It works offline.
 
-It has 282 events, ten minigames, seven special careers, eight superpowers, 20 life dreams, 12 personality traits and 30 trophies.
+It has 305 events, ten minigames, seven special careers, eight superpowers, 22 life dreams, 13 personality traits and 38 trophies.
 
 - **Traits:** what you do again and again becomes who you are, and changes your odds.
 - **Memory:** people remember what you did. Old choices come back as events.
 - **Sport:** matches are played moment by moment. Every power has its own move in every sport. Referees get suspicious, and the Open League allows powers.
+- **The dark side:** adults can murder adults, in cartoon fashion, and the police keep count. Villains also get schemes, henchmen, a lair, a doomsday machine and a world to take over. Heroes get missions.
+- **Time travel:** undo any choice, even your own death, go back to earlier ages as often as you like, stop the clock, get younger and save the dead. The reach grows with the power's level, up to any age.
 - **Minigames:** your stats make them easier or harder, and a power can help. "Let fate decide" skips one, and they can be switched off.
 
 ## Play
@@ -48,7 +50,9 @@ Add a block to a file in `data/events/`:
 | `flags`, `later`, `moment` | Remember something, schedule a follow-up, add a line to the life summary |
 | `cause` | How you died, if this outcome takes the last of your health |
 | `grades`, `performance`, `skill`, `parole` | Change school grade, job performance, a hobby (`['music', 5]`) or years left in prison |
-| `career`, `standing`, `heat`, `value`, `rise`, `demote`, `endCareer` | Special careers: start one (`['musician', 'tuba pop']`), then change its standing, police attention, company value or rung |
+| `career`, `standing`, `value`, `rise`, `demote`, `endCareer` | Special careers: start one (`['musician', 'tuba pop']`), then change its standing, company value or rung |
+| `heat`, `arrest`, `kills`, `men`, `lands`, `lair`, `machine` | The dark side: change police attention, be arrested for something, add to the lives taken, or change the villain's empire |
+| `again`, `younger`, `save`, `forget`, `charm` | Do the year's actions again, make the body younger, bring somebody back, clear all police attention, be liked by everybody |
 | `play` | On a choice with `win` and `lose`: the minigame that decides it, such as `'quiz'`. See `OL.gameInfo` in `data/depth.js` |
 | `training`, `secret`, `rep`, `path`, `expose`, `losePower` | Superpowers: change training, secret identity or reputation, pick a path (`'hero'`, `'villain'`, `'hidden'`), be found out, or lose the power |
 | `hire`, `fired`, `promote`, `sentence`, `split`, `bankrupt`, `crash`, `escape` | Big changes. See `OL.effects` in `js/systems.js` |
@@ -57,7 +61,7 @@ A new data file also has to be listed in `index.html` and `sw.js`. The test tell
 
 ## Change jobs, homes, pets and prices
 
-Jobs and courses are in `data/work.js`. Special careers are in `data/careers.js`, and what they can do is in `js/careers.js`. Powers, origins, other heroes and villains, and endings are in `data/powers.js`, with their rules in `js/powers.js`. Homes, cars, funds, pets, hobbies, trips, crimes and illnesses are in `data/lifestyle.js`. Sports, their moments and power moves are in `data/sports.js`. Traits, dreams, trophies and which minigame each action uses are in `data/depth.js`. Extra lines for actions you repeat are in `data/lines.js`. Adding an entry is enough for it to show up in the game.
+Jobs and courses are in `data/work.js`. Special careers are in `data/careers.js`, and what they can do is in `js/careers.js`. Powers, origins, other heroes and villains, and endings are in `data/powers.js`, with their rules in `js/powers.js`. Murder, police, schemes, missions, the empire and signature moves are in `data/villain.js`, with their rules in `js/villain.js`. Time travel is in `js/time.js`. Homes, cars, funds, pets, hobbies, trips, crimes and illnesses are in `data/lifestyle.js`. Sports, their moments and power moves are in `data/sports.js`. Traits, dreams, trophies and which minigame each action uses are in `data/depth.js`. Extra lines for actions you repeat are in `data/lines.js`. Adding an entry is enough for it to show up in the game.
 
 Faces and scenes are drawn in `js/art.js`, minigames are in `js/games.js` and sounds are in `js/sound.js`. None of them use image or audio files.
 
@@ -75,7 +79,7 @@ node test/games.js
 node test/browser.js
 ```
 
-The first checks every event and plays hundreds of random lives, plus their children's. It also tries to reach the top of every special career from birth. The second plays every minigame with a clumsy robot, to check that it can be won and lost. The third plays the real app at phone size and needs Playwright.
+The first checks every event and plays hundreds of random lives, plus their children's. It also tries to reach the top of every special career from birth, to take over the world and to undo everything. The second plays every minigame with a clumsy robot, to check that it can be won and lost. The third plays the real app at phone size and needs Playwright.
 
 ## Credits
 

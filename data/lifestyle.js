@@ -59,6 +59,8 @@ OL.crimes = {
   car: { name: 'Steal a car', age: 18, stat: 'fitness', ease: -5, loot: [2000, 15000], sentence: 3, win: 'It is gone in sixty seconds, after nine minutes with the wrong key.' },
   house: { name: 'Burgle a mansion', age: 18, stat: 'fitness', ease: -12, loot: [3000, 40000], sentence: 5, win: 'You leave with a sack. You really did bring a sack.' },
   bank: { name: 'Rob the bank through a tunnel', age: 21, stat: 'smarts', ease: -30, loot: [80000, 600000], sentence: 12, win: 'You come up in the vault, not the bakery like last time.' },
+  murder: { name: 'Murder', age: 999, sentence: 22 },
+  spree: { name: 'A long list of crimes', age: 999, sentence: 4 }, // when small crimes add up
   empire: { name: 'Run a criminal empire', age: 999, sentence: 10 }, // only charged to crime bosses
   villainy: { name: 'Supervillainy', age: 999, sentence: 8 }, // only charged to exposed villains
 };

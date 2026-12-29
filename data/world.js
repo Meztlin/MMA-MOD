@@ -76,6 +76,8 @@
 
   // First match wins, so the last one must always be true.
   OL.titles = [
+    { name: 'The Quiet One at Number 9', when: l => l.kills >= 5 },
+    { name: 'The Unsolved Case', when: l => l.flags.blood && !l.flags.record },
     { name: 'The Century Club', when: l => l.age >= 100 },
     { name: 'Gone Too Soon', when: l => l.age < 35 },
     { name: 'The Crowned Head of Nine Square Miles', when: l => l.flags['top-royal'] },

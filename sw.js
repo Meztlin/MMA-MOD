@@ -2,10 +2,10 @@
 const CACHE = 'origin-life';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'fonts/gabarito.woff2', 'fonts/bangers.woff2',
-  'js/engine.js', 'js/systems.js', 'js/careers.js', 'js/powers.js', 'js/depth.js', 'js/sport.js', 'js/store.js', 'js/sound.js', 'js/art.js', 'js/games.js', 'js/ui.js', 'data/world.js', 'data/work.js', 'data/lifestyle.js', 'data/careers.js', 'data/powers.js', 'data/sports.js', 'data/depth.js', 'data/lines.js',
+  'js/engine.js', 'js/systems.js', 'js/careers.js', 'js/powers.js', 'js/time.js', 'js/villain.js', 'js/depth.js', 'js/sport.js', 'js/store.js', 'js/sound.js', 'js/art.js', 'js/games.js', 'js/ui.js', 'data/world.js', 'data/work.js', 'data/lifestyle.js', 'data/careers.js', 'data/powers.js', 'data/villain.js', 'data/sports.js', 'data/depth.js', 'data/lines.js',
   'data/events/baby.js', 'data/events/childhood.js', 'data/events/teen.js',
   'data/events/adult.js', 'data/events/family.js', 'data/events/senior.js',
-  'data/events/school.js', 'data/events/work.js', 'data/events/living.js', 'data/events/prison.js', 'data/events/pools.js', 'data/events/careers.js', 'data/events/powers.js', 'data/events/paths.js', 'data/events/echoes.js',
+  'data/events/school.js', 'data/events/work.js', 'data/events/living.js', 'data/events/prison.js', 'data/events/pools.js', 'data/events/careers.js', 'data/events/powers.js', 'data/events/paths.js', 'data/events/echoes.js', 'data/events/dark.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', e => {

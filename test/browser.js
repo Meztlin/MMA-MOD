@@ -15,22 +15,60 @@ const server = http.createServer((req, res) => {
   });
 });
 
+async function minigames({ page, shot, fits }, url) {
+  await page.goto(url);
+  // Every minigame opens, runs with nobody touching it, ends, and hands back a score. Escape means fate decides.
+  for (const game of await page.evaluate(() => Object.keys(OL.gameInfo))) {
+    await page.evaluate(g => { window.got = undefined; OL.arcade({ game: g, title: 'Test', stat: 'Smarts', value: 50, age: 30, place: 'school', look: { look: 5, age: 30 }, power: 'rewind', assist: 'Help', risky: 'Risk' }, r => { window.got = r; }); }, game);
+    await page.clock.runFor(1500);
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.clock.runFor(2500);
+    await fits(game);
+    await shot(`g-${game}`);
+    await page.clock.runFor(50000);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    const got = await page.evaluate(() => window.got);
+    assert(got && got.score >= 0 && got.score < 0.6 && got.power === false, `${game} gave ${JSON.stringify(got)}`);
+  }
+  // Real fingers and real keys reach the game: hold, let go, score.
+  for (const [down, up] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down(' '), () => page.keyboard.up(' ')]]) {
+    await page.evaluate(() => { window.got = undefined; OL.arcade({ game: 'nerve', title: 'Test', stat: 'Karma', value: 90, age: 30 }, r => { window.got = r; }); });
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.clock.runFor(300);
+    await page.mouse.move(180, 380);
+    for (let i = 0; i < 3; i++) { await down(); await page.clock.runFor(700); await up(); await page.clock.runFor(1500); }
+    await page.getByRole('button', { name: 'Continue' }).click();
+    assert(await page.evaluate(() => window.got.score) > 0.1, 'touches or keys do not reach the minigame');
+  }
+  await page.evaluate(() => { window.got = undefined; OL.arcade({ game: 'quiz', title: 'Test', stat: 'Smarts', value: 50, age: 30 }, r => { window.got = r; }); });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => window.got), null);
+  assert.equal(await page.locator('.arcade').count(), 0);
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, acceptDownloads: true });
-  const page = await context.newPage();
-  await page.clock.install(); // lets the test skip the double-tap pause instead of waiting for it
   const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => m.type() === 'error' && errors.push(m.text()));
-  const shot = name => shots && page.screenshot({ animations: 'disabled', path: path.join(shots, `${name}.png`) });
-  const saved = n => page.evaluate(k => localStorage.getItem(k), `origin-life-slot-${n}`);
-  const fits = async where => {
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where} scrolls sideways`);
-    assert.doesNotMatch(await page.locator('body').innerText(), /undefined|\bfalse\b|\bnull\b|NaN|\[object/, `${where} shows stray code`);
+  const open = async context => {
+    const page = await context.newPage();
+    await page.clock.install(); // lets the test skip the double-tap pause instead of waiting for it
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+    const shot = name => shots && page.screenshot({ animations: 'disabled', path: path.join(shots, `${name}.png`) });
+    const fits = async where => {
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where} scrolls sideways`);
+      assert.doesNotMatch(await page.locator('body').innerText(), /undefined|\bfalse\b|\bnull\b|NaN|\[object/, `${where} shows stray code`);
+    };
+    return { page, shot, fits };
   };
+  // The minigames need nothing from the life below, so they run next to it.
+  const arcade = minigames(await open(await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })), url);
+  arcade.catch(() => {}); // reported below, when it is awaited
+  const { page, shot, fits } = await open(context);
+  const saved = n => page.evaluate(k => localStorage.getItem(k), `origin-life-slot-${n}`);
   const reload = async () => { await page.reload(); await page.waitForSelector('#app > *'); };
   // Anything with a minigame opens it first. Here, fate decides.
   const fate = async () => { if (await page.locator('.arcade').count()) await page.getByRole('button', { name: 'Let fate decide' }).click(); };
@@ -215,7 +253,7 @@ const server = http.createServer((req, res) => {
   }
   // A whole match with a power, refreshed half way: the scoreboard, a power move, a minigame and the referees.
   await edit({ career: { id: 'athlete', kind: 'football', level: 2, standing: 70, years: 2 }, did: {}, queue: [],
-    power: { id: 'strength', origin: 'lab', kind: '', level: 8, xp: 0, path: 'hidden', alias: '', secret: 100, exposed: false, rep: 0, ready: 0 } });
+    power: { id: 'strength', origin: 'lab', kind: '', level: 8, xp: 0, path: 'hidden', alias: '', secret: 100, exposed: false, rep: 0, } });
   await reload();
   await page.locator('.tab').first().click();
   await page.getByRole('button', { name: /^Play (a match|for the title)/ }).click();
@@ -239,33 +277,6 @@ const server = http.createServer((req, res) => {
   await click('.choice');
   assert.equal(JSON.parse(await saved(2)).match, null);
 
-  // Every minigame opens, runs with nobody touching it, ends, and hands back a score. Escape means fate decides.
-  for (const game of await page.evaluate(() => Object.keys(OL.gameInfo))) {
-    await page.evaluate(g => { window.got = undefined; OL.arcade({ game: g, title: 'Test', stat: 'Smarts', value: 50, age: 30, place: 'school', look: { look: 5, age: 30 }, power: 'rewind', assist: 'Help', risky: 'Risk' }, r => { window.got = r; }); }, game);
-    await page.clock.runFor(1500);
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await page.clock.runFor(2500);
-    await fits(game);
-    await shot(`g-${game}`);
-    await page.clock.runFor(50000);
-    await page.getByRole('button', { name: 'Continue' }).click();
-    const got = await page.evaluate(() => window.got);
-    assert(got && got.score >= 0 && got.score < 0.6 && got.power === false, `${game} gave ${JSON.stringify(got)}`);
-  }
-  // Real fingers and real keys reach the game: hold, let go, score.
-  for (const [down, up] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down(' '), () => page.keyboard.up(' ')]]) {
-    await page.evaluate(() => { window.got = undefined; OL.arcade({ game: 'nerve', title: 'Test', stat: 'Karma', value: 90, age: 30 }, r => { window.got = r; }); });
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await page.clock.runFor(300);
-    await page.mouse.move(180, 380);
-    for (let i = 0; i < 3; i++) { await down(); await page.clock.runFor(700); await up(); await page.clock.runFor(1500); }
-    await page.getByRole('button', { name: 'Continue' }).click();
-    assert(await page.evaluate(() => window.got.score) > 0.1, 'touches or keys do not reach the minigame');
-  }
-  await page.evaluate(() => { window.got = undefined; OL.arcade({ game: 'quiz', title: 'Test', stat: 'Smarts', value: 50, age: 30 }, r => { window.got = r; }); });
-  await page.keyboard.press('Escape');
-  assert.equal(await page.evaluate(() => window.got), null);
-  assert.equal(await page.locator('.arcade').count(), 0);
   // With minigames switched off, nothing opens.
   await page.evaluate(() => localStorage.setItem('origin-life-settings', JSON.stringify({ slot: 2, games: false })));
   await edit({ queue: [{ id: 'teen-exam' }], career: null, power: null, match: null });
@@ -275,7 +286,7 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => localStorage.setItem('origin-life-settings', JSON.stringify({ slot: 2 })));
 
   // Superpowers: the comic look, every power's page, an event, and time rewind before and after death.
-  const power = more => ({ id: 'flight', origin: 'lab', kind: '', level: 6, xp: 40, path: 'hero', alias: 'Kestrel Nine', secret: 70, exposed: false, rep: 62, ready: 0, ...more });
+  const power = more => ({ id: 'flight', origin: 'lab', kind: '', level: 6, xp: 40, path: 'hero', alias: 'Kestrel Nine', secret: 70, exposed: false, rep: 62, fame: 62, ...more });
   const nemesis = { id: 900, role: 'nemesis', name: 'Professor Damp', gender: 'm', age: 45, alive: true, bond: 20 };
   const people = [...JSON.parse(await saved(2)).people, nemesis];
   await edit({ career: null, fate: null, power: null, queue: [], did: {} });
@@ -304,30 +315,83 @@ const server = http.createServer((req, res) => {
     await shot(`p-event-${mode}`);
   }
   await page.evaluate(() => localStorage.setItem('origin-life-settings', JSON.stringify({ slot: 2, mode: 'light' })));
-  await edit({ power: power({ id: 'rewind', path: 'hidden' }), queue: [], did: {}, later: [] });
+  await edit({ power: power({ id: 'rewind', path: 'hidden' }), queue: [], did: {}, later: [], past: [], undo: [] });
   await reload();
   const before = JSON.parse(await saved(2));
   await click('#next');
   await edit({ queue: [] });
   await reload();
-  await click('.power');
-  await page.getByRole('button', { name: 'Undo the last year' }).click();
-  await page.locator('[data-armed]').click();
-  const after = JSON.parse(await saved(2));
-  assert.deepEqual([after.age, after.money, after.stats, after.power.ready], [before.age, before.money, before.stats, before.age + 11]);
-  await click('.power');
-  assert.equal(await page.getByRole('button', { name: 'Undo the last year' }).isDisabled(), true);
-  await page.getByRole('button', { name: 'Close' }).click();
-  await edit({ alive: false, cause: 'mid-sneeze', power: power({ id: 'rewind' }), past: JSON.stringify({ ...after, power: power({ id: 'rewind' }) }) });
+  // Back a year, twice in a row: there is no waiting.
+  for (let i = 0; i < 2; i++) {
+    await click('.power');
+    await fits('time menu');
+    if (!i) await shot('p-time');
+    await page.getByRole('button', { name: 'Undo the last year' }).click();
+    await page.locator('[data-armed]').click();
+    const after = JSON.parse(await saved(2));
+    assert.deepEqual([after.age, after.money, after.stats, after.did, after.loops], [before.age, before.money, before.stats, {}, i + 1]);
+    await click('#next');
+    await edit({ queue: [] });
+    await reload();
+  }
+  // Undo takes back an action, and a refresh does not lose the chance to.
+  const calm = JSON.parse(await saved(2));
+  await page.getByRole('button', { name: 'Activities', exact: true }).click();
+  await page.getByRole('button', { name: 'Health' }).click();
+  await page.getByRole('button', { name: 'Take a long walk' }).click();
+  await reload();
+  await click('.undo');
+  const undone = JSON.parse(await saved(2));
+  assert.deepEqual([undone.stats, undone.did, undone.log.at(-1).lines.length], [calm.stats, calm.did, calm.log.at(-1).lines.length], 'undo left something behind');
+  await edit({ alive: false, cause: 'mid-sneeze' });
   await reload();
   await fits('hero ending');
   await shot('p-end');
   await click('.main:has-text("Rewind one year")');
   assert.equal(JSON.parse(await saved(2)).alive, true, 'rewind did not undo death');
 
+  // A full device costs a time traveller old years, never the save itself.
+  const kept = await page.evaluate(() => {
+    const life = OL.store.load(2).life;
+    const year = { age: 1, lines: 0, moments: 0, what: '', s: 'x'.repeat(30000) };
+    const big = { ...life, past: Array(20).fill(year), undo: [] };
+    localStorage.setItem('filler', 'x'.repeat(4900000));
+    const ok = OL.store.save(5, big);
+    const back = JSON.parse(localStorage.getItem('origin-life-slot-5'));
+    localStorage.removeItem('filler');
+    localStorage.removeItem('origin-life-slot-5');
+    return [ok, back && back.name === life.name, back && back.past.length];
+  });
+  assert.deepEqual(kept, [true, true, 3], 'a full device lost the save');
+
+  // The dark side: every villain page, a murder from start to finish, and a visit from the police.
+  await edit({ power: power({ id: 'flight', path: 'villain', alias: 'The Upward Menace', level: 10, rep: 95, fame: 95 }), people, age: 40, money: 9000000, queue: [], did: {}, prison: null, heat: 55, past: [], undo: [], empire: { men: 60, lair: 3, lands: 2, machine: 1 } });
+  await reload();
+  await fits('villain');
+  await click('.power');
+  for (const name of ['Evil schemes', 'Take over the world', 'Get rid of someone important', 'The doomsday machine', 'Signature moves']) {
+    await page.getByRole('button', { name }).click();
+    await fits(name);
+    await shot(`v-${name.split(' ')[0]}`);
+    await page.locator('.back').click();
+  }
+  await page.getByRole('button', { name: 'Get rid of someone important' }).click();
+  await page.getByRole('button', { name: 'Murder the mayor' }).click();
+  await fits('murder');
+  assert(await page.evaluate(() => document.querySelector('.card').getBoundingClientRect().bottom <= document.querySelector('.dock').getBoundingClientRect().top), 'the murder question is cut off');
+  await shot('v-murder');
+  await click('.choice:not([disabled])');
+  assert.equal(JSON.parse(await saved(2)).queue.length, 0);
+  await edit({ queue: [{ id: 'raid' }] });
+  await reload();
+  await fits('raid');
+  await shot('v-raid');
+  await click('.choice:not([disabled])');
+  await edit({ queue: [], empire: null });
+
   await page.evaluate(() => {
     const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
-    Object.assign(life, { power: null, past: null, job: null, career: null, prison: { years: 5, served: 1 }, did: {} });
+    Object.assign(life, { power: null, past: [], undo: [], heat: 0, charge: null, job: null, career: null, prison: { years: 5, served: 1 }, did: {} });
     localStorage.setItem('origin-life-slot-2', JSON.stringify(life));
   });
   await reload();
@@ -366,6 +430,7 @@ const server = http.createServer((req, res) => {
   await page.getByRole('button', { name: 'Load pasted text' }).click();
   assert.deepEqual(JSON.parse(await saved(2)), original);
 
+  await arcade;
   // Offline: stop the server completely, then open the app again.
   await page.evaluate(() => navigator.serviceWorker.ready);
   await reload();

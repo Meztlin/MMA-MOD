@@ -78,7 +78,7 @@
     if (!won.length) return;
     store.award(won.map(t => t.id), `${life.name} ${life.last}`);
     for (const t of won.slice(0, 2)) OL.onNews('trophy', t.name, t.text);
-    if (won.length > 2) OL.onNews('trophy', `${won.length - 2} more trophies`, 'See them all from the start screen');
+    if (won.length > 2) OL.onNews('trophy', `${won.length - 2} more ${won.length - 2 === 1 ? 'trophy' : 'trophies'}`, 'See them all from the start screen');
   }
   const banners = h('div', { class: 'banners', role: 'status' });
   document.body.append(banners);
@@ -293,7 +293,7 @@
     if (!life.alive) return OL.sound('end');
     const l = life.log.at(-1).lines.at(-1);
     if (life.log.at(-1).age !== before) return OL.sound('year');
-    const sum = Object.entries((l && l.fx) || {}).reduce((n, [k, v]) => n + (k === 'money' || k === 'value' ? Math.sign(v) * 4 : ['heat', 'parole'].includes(k) ? -v : v), 0);
+    const sum = Object.entries((l && l.fx) || {}).reduce((n, [k, v]) => n + (k === 'money' || k === 'value' ? Math.sign(v) * 4 : ['heat', 'parole', 'kill', 'kills'].includes(k) ? -v : v), 0);
     OL.sound(sum > 3 ? 'good' : sum < -3 ? 'bad' : 'tap');
   }
   let shown = null; // the stats on screen before this render, so bars can move and changes can show
@@ -317,7 +317,7 @@
 
   function fxChips(fx) {
     return h('p', { class: 'fx' }, Object.entries(fx || {}).map(([s, n]) =>
-      h('span', { class: (['parole', 'heat'].includes(s) ? n < 0 : n > 0) ? 'up' : 'down' }, ['money', 'value'].includes(s) ? `${s === 'value' ? 'Company ' : ''}${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${{ heat: 'Police attention', parole: 'Sentence', secret: 'Secret identity', rep: 'Reputation', training: 'Power level' }[s] || cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
+      h('span', { class: (['parole', 'heat', 'kill', 'kills'].includes(s) ? n < 0 : n > 0) ? 'up' : 'down' }, ['money', 'value'].includes(s) ? `${s === 'value' ? 'Company ' : ''}${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${{ heat: 'Police attention', parole: 'Sentence', secret: 'Secret identity', rep: 'Reputation', training: 'Power level', kill: 'Lives taken', kills: 'Lives taken', men: 'Henchmen', lands: 'Places ruled', machine: 'Machine parts', younger: 'Years off your body' }[s] || cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
   }
 
   function logLine(l) {
@@ -355,17 +355,27 @@
         life.power && h('div', { class: 'powerbar' },
           h('strong', {}, life.power.alias || OL.powers[life.power.id].name), h('span', {}, `Level ${life.power.level}`),
           h('span', {}, life.power.exposed ? 'Identity exposed' : `Secret identity ${life.power.secret}`),
-          h('i', { style: `--v:${life.power.exposed ? 0 : life.power.secret}%`, 'aria-hidden': 'true' }))),
+          h('i', { style: `--v:${life.power.exposed ? 0 : life.power.secret}%`, 'aria-hidden': 'true' })),
+        life.heat >= 10 && !life.prison && !OL.untouchable(life) && h('div', { class: 'heatbar' }, h('span', {}, life.heat > 60 ? 'Police closing in' : life.heat > 25 ? 'Police looking for you' : 'Police curious'), h('i', { style: `--v:${life.heat}%`, 'aria-hidden': 'true' }), h('b', {}, life.heat))),
       saveFailed && h('p', { class: 'notice', role: 'alert' }, 'This year could not be saved. Your device may be full or blocking storage.'),
       log,
-      h('footer', { class: 'dock' }, now
-        ? now.choices.map((c, i) => btn([c.label, choiceNote(c)], guarded(() => choose(i, c)), `choice${c.power ? ' super' : ''}`, { disabled: c.locked }))
-        : [h('div', { class: 'row' }, btn('Next Year', guarded(() => { OL.nextYear(life); hear(-1); }), 'main huge', { id: 'next' }),
+      h('footer', { class: `dock${now && now.choices.length > 4 ? ' many' : ''}` }, now
+        ? [...now.choices.map((c, i) => btn([c.label, choiceNote(c)], guarded(() => choose(i, c)), `choice${c.power ? ' super' : ''}`, { disabled: c.locked })), takeBack()]
+        : [h('div', { class: 'row' }, takeBack(), btn('Next Year', guarded(() => { OL.nextYear(life); hear(-1); }), 'main huge', { id: 'next' }),
             life.power && btn('Powers', () => openMenu('powers', 'Powers'), 'power')),
           h('nav', { class: 'row' }, OL.tabs(life).filter(([tab]) => tab !== 'powers').map(([tab, name]) => btn([OL.icon(tab), h('span', {}, name)], () => openMenu(tab, name), 'tab')))]));
     // Show the newest lines. A long question starts at its first line instead.
     log.scrollTop = card ? card.offsetTop - 8 : log.scrollHeight;
     announce();
+  }
+
+  // For masters of time: takes back the last thing you did. If nothing has happened yet this year, that is the year itself.
+  function takeBack() {
+    const last = life.undo.at(-1);
+    const [year] = OL.destinations(life);
+    if (!last && year === undefined) return null;
+    const what = last ? `Undo: ${last.what}` : `Undo the whole year, back to ${year}`;
+    return btn([OL.icon('undo'), h('span', {}, last ? 'Undo' : 'Undo year')], guarded(() => { if (!(last ? OL.undo(life) : OL.travel(life, year))) return false; OL.sound('power'); }), 'undo', { 'aria-label': what, title: what });
   }
 
   function choiceNote(c) {
@@ -402,13 +412,14 @@
     const mood = p => p.role === 'pet' ? '' : p.bond >= 80 ? 'Adores you' : p.bond >= 60 ? 'Is close to you' : p.bond >= 40 ? 'Gets on with you' : p.bond >= 20 ? 'Has gone a little cold' : 'Can hardly look at you';
     const about = g => g.person && [h('div', { class: 'about' }, face(g.person), h('div', {}, h('b', {}, g.note), mood(g.person) && h('p', {}, `${mood(g.person)}.`), g.person.taught > 0 && h('small', {}, `You have taught ${g.person.name} ${g.person.taught} ${g.person.taught === 1 ? 'thing' : 'things'}`))),
       (g.person.mem || []).length > 0 && h('div', { class: 'memories' }, h('h3', {}, `What ${g.person.name} remembers`), h('ul', {}, g.person.mem.slice().reverse().map(m => h('li', { class: m.v > 0 ? 'fond' : 'sore' }, h('b', {}, `Age ${m.age}`), m.t))))];
+    const track = g => g.track && h('ol', { class: 'track', 'aria-label': 'Progress' }, g.track.map((t, i) => h('li', { class: t.done ? 'done' : '' }, h('b', {}, i + 1), h('span', {}, t.name, t.done && h('small', {}, g.trackDone)))));
     const facts = g => g.facts && g.facts.length > 0 && h('dl', { class: 'facts' }, g.facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
     const bond = g => g.bond !== undefined && h('span', { class: 'bond' }, h('i', { style: `--v:${g.bond}%` }), h('small', {}, `Bond ${g.bond}`));
     const show = open => {
       const groups = OL.menu(life, tab);
       heading.textContent = open ? open.title : name;
       body.replaceChildren(...real(open
-        ? [btn('‹ Back', () => show(), 'quiet back'), about(open) || (open.note && h('p', { class: 'hint' }, open.note)), open.intro && h('p', {}, open.intro), facts(open), items(open)]
+        ? [btn('‹ Back', () => show(), 'quiet back'), about(open) || (open.note && h('p', { class: 'hint' }, open.note)), open.intro && h('p', {}, open.intro), track(open), facts(open), items(open)]
         : [groups.map(g => g.fold
           ? btn([g.person && face(g.person), h('span', {}, g.title, g.note && h('small', {}, g.note)), bond(g) || '›'], () => show(g), 'fold')
           : h('section', {}, g.title !== name && h('h3', {}, g.title), g.intro && h('p', {}, g.intro), facts(g), items(g))),
@@ -420,9 +431,9 @@
   }
 
   function remembered() {
-    const gone = life.people.filter(p => !p.alive);
+    const gone = life.people.filter(p => !p.alive && (p.killed || !OL.victims[p.role]));
     return gone.length > 0 && h('section', {}, h('h3', {}, 'Remembered'), h('ul', { class: 'people' },
-      gone.map(p => h('li', {}, face(p), h('span', {}, p.name, h('small', {}, `${cap(OL.roleLabel(p))}, died at ${p.age}`))))));
+      gone.map(p => h('li', {}, face(p), h('span', {}, p.name, h('small', {}, `${cap(OL.roleLabel(p))}, ${p.killed ? 'murdered by you' : 'died'} at ${p.age}`))))));
   }
 
   const momentList = l => h('ul', { class: 'moments' }, l.moments.map(m => h('li', {}, h('b', {}, m.age), m.t)));
@@ -438,6 +449,8 @@
       life.traits.length > 0 && h('ul', { class: 'traits' }, life.traits.map(t => h('li', {}, h('b', {}, OL.traits[t].name), OL.traits[t].text))),
       becoming(),
       h('p', {}, `Born in ${life.country} to a family of ${life.family.toLowerCase()}. Generation ${life.gen}.`),
+      life.younger > 0 && h('p', {}, `Your body is ${OL.bodyAge(life)}. The rest of you is ${life.age}.`),
+      life.kills > 0 && h('p', {}, `Lives taken: ${life.kills}.`),
       life.degrees.length > 0 && h('p', {}, `Degrees: ${life.degrees.map(d => OL.courses[d].name).join(', ')}.`),
       h('h3', {}, 'Big moments'),
       life.moments.length ? momentList(life) : h('p', {}, 'None yet. Give it time.'),
@@ -469,7 +482,11 @@
         h('p', { class: 'score' }, `Score ${score}`)),
       saveFailed && h('p', { class: 'notice', role: 'alert' }, 'This could not be saved. Your device may be full or blocking storage.'),
       h('footer', { class: 'dock' },
-        !OL.rewindWait(life) && btn(['Rewind one year', h('small', {}, 'Not today')], guarded(() => OL.rewind(life)), 'main'),
+        life.undo.length > 0 && btn(['Take it back', h('small', {}, `Undo: ${life.undo.at(-1).what}`)], guarded(() => OL.undo(life)), 'main'),
+        OL.destinations(life).length > 0 && btn(['Rewind one year', h('small', {}, 'Not today')], guarded(() => OL.travel(life, OL.destinations(life)[0])), 'main'),
+        OL.destinations(life).length > 1 && btn('Go back further', () => {
+          const d = sheet('Go back to', h('div', { class: 'ages' }, OL.destinations(life).map(age => btn(`Age ${age}`, () => { d.close(); OL.travel(life, age); OL.sound('power'); settle(); }))));
+        }),
         heirs.map(c => btn([`Continue as ${c.name}`, h('small', {}, `Your ${OL.roleLabel(c)}, age ${c.age}`)], guarded(() => {
           life = OL.continueAs(life, c.id);
         }), 'main')),

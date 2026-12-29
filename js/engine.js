@@ -54,7 +54,7 @@
 
   function addPerson(life, role, over = {}) {
     const gender = over.gender || anyGender();
-    const taken = life.people.map(p => p.name).concat(life.name);
+    const taken = [life.name, ...life.people.map(p => p.name), ...life.moments.map(m => (/^Murdered (.+?),/.exec(m.t) || [])[1])];
     let name = OL.firstName(life.country, gender);
     // A big family can use up a country's names, so later ones come from anywhere.
     for (let i = 0; i < 60 && taken.includes(name); i++) name = OL.firstName(i < 12 ? life.country : pick(Object.keys(OL.countries)), gender);
@@ -95,7 +95,8 @@
     school: null, finalGrade: 0, degrees: [], job: null, pension: 0, applying: '',
     debt: 0, invest: {}, houses: [], cars: [], ills: [], hobbies: {},
     prison: null, charge: null, wanted: 0, did: {}, career: null,
-    powers: 'random', fate: null, power: null, past: null,
+    powers: 'random', fate: null, power: null, past: [], undo: [], loops: 0, younger: 0,
+    heat: 0, kills: 0, empire: null,
     look: 0, deeds: {}, traits: [], goals: [], deal: [], match: null,
   });
 
@@ -206,7 +207,8 @@
     age < 18 ? 0 : age >= 118 ? 1 : 0.00009 * Math.exp(0.084 * age) * (0.5 + (100 - health) / 50);
 
   function ageBody(life) {
-    const { stats, age } = life;
+    const { stats } = life;
+    const age = OL.bodyAge(life);
     const drift = {
       health: age > 45 ? -OL.rand() * (age - 45) / (OL.hasTrait(life, 'iron') ? 20 : 13) : stats.health < 70 ? 2 : 0,
       fitness: age > 35 ? -OL.rand() * 2 : 0,
@@ -263,8 +265,15 @@
     }
   }
 
+  // A year can hold hundreds of actions, for example with time stopped. Keeps every event, and the last 30 actions.
+  function tidy(year) {
+    let spare = year.lines.filter(l => l.k === 'act').length - 30;
+    if (spare > 0) year.lines = year.lines.filter(l => l.k !== 'act' || spare-- <= 0);
+  }
+
   OL.nextYear = life => {
     if (!life.alive || life.queue.length) return false;
+    tidy(life.log.at(-1));
     OL.remember(life);
     life.age++;
     life.did = {};
@@ -273,7 +282,7 @@
     ageBody(life);
     agePeople(life);
     OL.yearly(life);
-    if (life.alive && OL.rand() < mortality(life.age, life.stats.health)) die(life, pick(life.age > 65 ? OL.deaths.old : OL.deaths.sudden));
+    if (life.alive && (life.age >= 118 || OL.rand() < mortality(OL.bodyAge(life), life.stats.health))) die(life, pick(life.age > 65 ? OL.deaths.old : OL.deaths.sudden));
     checkHealth(life);
     if (!life.alive) return true;
     if (life.age >= 14 && !life.into && !life.prison) life.queue.push({ id: 'butterflies' });
@@ -331,6 +340,7 @@
   OL.choose = (life, index, result = null) => {
     const now = OL.pending(life);
     if (!now || !now.choices[index] || now.choices[index].locked) return false;
+    OL.before(life, now.choices[index].label);
     const e = resolve(life, life.queue[0].id);
     const { id, who } = life.queue.shift();
     const choice = e.choices[index];
@@ -361,6 +371,7 @@
     if (!life.alive || life.queue.length) return false;
     const item = OL.menu(life, tab).flatMap(g => g.items).find(i => i.id === id);
     if (!item || item.locked) return false;
+    OL.before(life, item.label);
     if (item.once) life.did[id] = true;
     OL.deedFor(life, id);
     play = item.play ? result : null;
@@ -372,7 +383,7 @@
     }
     // Without a clear win or loss, a good game simply gets you more out of it.
     if (play && !judged) out = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, typeof v === 'number' && v > 0 && k !== 'heat' ? Math.max(1, Math.round(v * (0.5 + play.score))) : v]));
-    if (out.money > 0 && OL.hasTrait(life, 'ruthless') && /^(crime|business|politician|power)-/.test(id)) out = { ...out, money: Math.round(out.money * 1.25) };
+    if (out.money > 0 && OL.hasTrait(life, 'ruthless') && /^(crime|business|politician|power|victim)-/.test(id)) out = { ...out, money: Math.round(out.money * 1.25) };
     out = { ...out, text: freshLine(life, id, item.who, out) };
     const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (item.cost || 0) }, item.who);
     assist(life, fx);
@@ -426,6 +437,8 @@
     if (life.traits.length) parts.push(['Character', life.traits.length * 20]);
     if (life.career && life.career.titles) parts.push(['Titles', life.career.titles * 30]);
     if (life.power) parts.push(['Superpower', life.power.level * 10 + life.power.rep * 2]);
+    if (OL.emp(life).lands) parts.push(['Empire', OL.emp(life).lands * 100]);
+    if (life.kills) parts.push(['Infamy', Math.min(300, life.kills * 15)]);
     const ending = OL.ending(life);
     return { parts, score: parts.reduce((sum, p) => sum + p[1], 0), title: ending ? ending.title : OL.titles.find(t => t.when(life, happy, kids)).name, ending: ending && ending.text };
   };
@@ -515,6 +528,8 @@
     }));
     OL.repairDepth(life, raw, { obj, list, whole, numbers, str });
     OL.repairPowers(life, raw, { obj, whole, str });
+    OL.repairTime(life, raw, { list, whole, str });
+    OL.repairVillain(life, raw, { obj, list, whole });
     OL.repairSystems(life, raw, { obj, list, num, whole, numbers, str });
     OL.repairMatch(life, raw, { obj, whole, str });
     if (!life.log.length) startYear(life);

@@ -99,6 +99,10 @@
 
   // How a powered life is remembered. First match wins within each path.
   OL.endings = [
+    { when: (p, l) => l.flags['ended-world'], title: 'The Last Sound Anyone Heard', text: 'There is no funeral, and nobody to be late for it. Somewhere, a very good "chunk" is still echoing.' },
+    { path: 'villain', when: (p, l) => OL.emp(l).lands >= 6, title: 'The Owner of Everything', text: 'Seven billion people are given the day off. Most of them stay at home, just in case it is a test.' },
+    { path: 'villain', when: (p, l) => l.kills >= 12, title: 'The Reason People Lock Their Doors', text: 'They bury you very deep, and then they check. {alias} is still what parents say when the light goes off.' },
+    { when: (p, l) => p.id === 'rewind' && l.loops >= 25, title: 'The One Who Kept Coming Back', text: 'You lived more years than there are on the stone. In the end, you simply decided that this one was good enough to keep.' },
     { path: 'hero', when: p => p.rep >= 75 && p.exposed, title: 'The Hero With a Known Address', text: 'The whole city lines the street, and the sky is full of people who learned to fly because of you, mostly in planes.' },
     { path: 'hero', when: p => p.rep >= 75, title: 'The Mask Nobody Lifted', text: 'They build a statue of {alias}. At the back of the crowd, your family looks up at it and says nothing at all.' },
     { path: 'hero', when: p => p.rep >= 35, title: 'The Hero of Several Streets', text: 'You never saved the world. You saved about four hundred people in it, and every one of them came.' },

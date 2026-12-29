@@ -19,7 +19,7 @@
 
   function start(life, id, kind = '') {
     life.job = null;
-    life.career = { id, kind, level: 0, standing: id === 'royal' ? 50 : 30, years: 0, heat: 0, value: 0, wins: 0, losses: 0, titles: 0, sus: 0, open: false };
+    life.career = { id, kind, level: 0, standing: id === 'royal' ? 50 : 30, years: 0, value: 0, wins: 0, losses: 0, titles: 0, sus: 0, open: false };
     life.moments.push({ age: life.age, t: id === 'royal' ? 'Joined the royal family of Lower Vessen.' : `Became a ${OL.careers[id].name.toLowerCase()}.` });
   }
   function rise(life) {
@@ -45,7 +45,6 @@
   Object.assign(OL.effects, {
     career(life, [id, kind]) { start(life, id, kind); },
     standing: meter('standing'),
-    heat: meter('heat'),
     // The company's value. A number below 1 in size is a share of it.
     value(life, n) {
       if (!life.career || life.career.id !== 'business') return 0;
@@ -93,14 +92,6 @@
         note(life, c.level === 2 ? `The bells ring all night. You are ${OL.careerTitle(life)} of Lower Vessen, all nine square miles of it.` : 'A cousin runs off to join a ferry. You are now heir to the throne.');
       }
       return;
-    }
-    if (c.id === 'crime') {
-      c.heat = clamp(c.heat - 4);
-      if (c.heat > 30 && chance((c.heat - 25) * 0.6)) {
-        life.charge = { id: 'empire' };
-        note(life, 'The door comes in at dawn. Fourteen officers, one very keen dog.');
-        return OL.queuePool(life, 'court');
-      }
     }
     if (c.years >= 3 && c.standing >= OL.climb[c.level] && chance(40) && rise(life)) {
       note(life, `You have moved up in the world. People now call you ${/^[AEIOU]/.test(OL.careerTitle(life)) ? 'an' : 'a'} ${OL.careerTitle(life)}.`);
@@ -226,7 +217,7 @@
     if (life.age >= 16) facts.push(['Income', `${cash(OL.careerPay(life))} a year`]);
     if (c.id === 'athlete') facts.push(...OL.sportFacts(life));
     if (c.id === 'business') facts.push(['Company value', cash(c.value)]);
-    if (c.id === 'crime') facts.push(['Police attention', c.heat]);
+    if (c.id === 'crime') facts.push(['Police attention', life.heat]);
     if (c.id === 'politician') facts.push(['Next election', `in ${4 - c.years % 4} ${c.years % 4 === 3 ? 'year' : 'years'}`]);
     return [{ id: 'career', title: OL.careerTitle(life), facts,
       intro: c.id === 'royal' && life.age < 5 ? 'Your royal duties are mostly waving.' : undefined,
@@ -237,7 +228,7 @@
   OL.repairCareer = (raw, { obj, whole }) => {
     if (!obj(raw) || typeof raw.id !== 'string' || !Object.hasOwn(OL.careers, raw.id)) return null;
     return { id: raw.id, kind: typeof raw.kind === 'string' ? raw.kind.slice(0, 60) : '', level: whole(raw.level, 0, OL.careers[raw.id].titles.length - 1),
-      standing: whole(raw.standing, 0, 100), years: whole(raw.years, 0, 120), heat: whole(raw.heat, 0, 100), value: whole(raw.value, 0, 1e11),
+      standing: whole(raw.standing, 0, 100), years: whole(raw.years, 0, 120), value: whole(raw.value, 0, 1e11),
       wins: whole(raw.wins, 0, 999), losses: whole(raw.losses, 0, 999), titles: whole(raw.titles, 0, 99), sus: whole(raw.sus, 0, 100), open: raw.open === true };
   };
 })();
