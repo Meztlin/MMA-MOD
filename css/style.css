@@ -98,6 +98,7 @@ output { font-weight: 800; }
 .who .me { flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: start; gap: 4px; text-align: left; background: none; border: 0; padding: 0; color: inherit; font-size: 1.1rem; line-height: 1.15; }
 .me strong { font-weight: 800; }
 .who .face { width: 92px; flex: none; align-self: end; margin: 0 -4px 0 -8px; }
+@media (max-width: 345px) { .who { gap: 6px; } .who .face { width: 74px; } .who .me, .who .money { font-size: 1rem; } }
 .me > span, .who .money { background: #fff; border: 2px solid #1b2430; border-radius: 10px; padding: 4px 9px; }
 .money { font-size: 1.05rem; align-self: start; margin-top: 8px; font-weight: 800; text-align: right; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); gap: 8px 10px; background: var(--panel); color: var(--ink); border-radius: 14px; padding: 10px 9px; }
