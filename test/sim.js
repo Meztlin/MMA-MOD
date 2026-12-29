@@ -16,26 +16,44 @@ for (const f of fs.readdirSync(path.join(root, 'data/events'))) assert(scripts.i
 
 // ---------- event data ----------
 const OUT = ['text', ...OL.STATS, 'money', 'flags', 'into', 'meet', 'bond', 'becomes', 'later', 'moment', 'cause', ...Object.keys(OL.effects)];
-const EVENT = ['castWhen', 'id', 'age', 'text', 'choices', 'when', 'cast', 'repeat', 'weight', 'followUp', 'theme', 'pool', 'where'];
-const ROLES = ['parent', 'sibling', 'friend', 'rival', 'crush', 'partner', 'spouse', 'ex', 'child', 'pet', 'ally', 'nemesis'];
-const scheduled = new Set(['butterflies', 'debt-letter', 'marriage-crisis', 'pol-election', 'choose-path', ...['hero', 'villain', 'hidden'].map(p => `exposed-${p}`), ...Object.keys(OL.origins).map(o => `awaken-${o}`), ...Object.keys(OL.careers).map(c => `start-${c}`)]);
+const EVENT = ['make', 'castWhen', 'id', 'age', 'text', 'choices', 'when', 'cast', 'repeat', 'weight', 'followUp', 'theme', 'pool', 'where'];
+const ROLES = ['parent', 'sibling', 'friend', 'rival', 'crush', 'partner', 'spouse', 'ex', 'child', 'pet', 'ally', 'nemesis', 'old friend'];
+const scheduled = new Set(['dream', 'match', 'match-end', 'ath-hearing', 'ath-barred', 'butterflies', 'debt-letter', 'marriage-crisis', 'pol-election', 'choose-path', ...['hero', 'villain', 'hidden'].map(p => `exposed-${p}`), ...Object.keys(OL.origins).map(o => `awaken-${o}`), ...Object.keys(OL.careers).map(c => `start-${c}`)]);
 const checkText = (id, t) => {
   assert(typeof t === 'string' && t.length > 5, `${id}: missing text`);
   for (const [, k] of t.matchAll(/\{(\w+)\}/g)) assert(['name', 'last', 'country', 'age', 'who', 'role', 'Role', 'job', 'boss', 'crime', 'course', 'alias', 'power', 'element'].includes(k), `${id}: unknown {${k}}`);
 };
+const GAMES = Object.keys(OL.gameInfo);
+const checkChoice = (id, c) => {
+  assert(c.pick, `${id}: a choice has no label`);
+  assert(!!c.win === !!c.lose && !!c.win === !!(c.check || c.chance), `${id}: win, lose and check/chance go together`);
+  if (c.check) assert(c.check === 'power' || OL.STATS.includes(c.check), `${id}: unknown stat ${c.check}`);
+  if (c.play) assert(GAMES.includes(c.play) && c.win, `${id}: unknown or pointless minigame ${c.play}`);
+  for (const o of c.win ? [c.win, c.lose] : [c]) {
+    for (const k in o) assert(OUT.includes(k) || (o === c && ['pick', 'cost'].includes(k)), `${id}: unknown field ${k}`);
+    checkText(id, o.text);
+  }
+};
+for (const [key, game] of Object.entries(OL.eventGames)) {
+  const [id, n] = key.split('/');
+  assert(GAMES.includes(game) && OL.events.has(id) && OL.events.get(id).choices[n] && OL.events.get(id).choices[n].win, `${key}: a minigame points at nothing`);
+}
+for (const [id, found] of Object.entries(OL.lines)) (typeof found[0] === 'function' ? found[1] : found).forEach(t => checkText(`line ${id}`, t));
+for (const game of Object.values(OL.actionGames)) assert(GAMES.includes(game), `unknown minigame ${game}`);
+for (const [id, s] of Object.entries(OL.sports)) {
+  assert(GAMES.includes(s.game), `${id}: unknown minigame`);
+  assert.deepStrictEqual(Object.keys(s.moves).sort(), Object.keys(OL.powers).sort(), `${id}: a power has no move`);
+}
 for (const e of OL.events.values()) {
   for (const k in e) assert(EVENT.includes(k), `${e.id}: unknown field ${k}`);
+  if (e.make) { assert(e.followUp, `${e.id}: self-made events must be follow-ups`); continue; }
   assert(e.followUp || (e.age && e.age[0] <= e.age[1]), `${e.id}: bad age range`);
   assert(e.choices.length >= 2 && e.choices.length <= 4, `${e.id}: needs 2 to 4 choices`);
   assert(e.choices.some(c => !c.cost), `${e.id}: needs a free choice, or a broke player gets stuck`);
   checkText(e.id, e.text);
   for (const c of e.choices) {
-    assert(c.pick, `${e.id}: a choice has no label`);
-    assert(!!c.win === !!c.lose && !!c.win === !!(c.check || c.chance), `${e.id}: win, lose and check/chance go together`);
-    if (c.check) assert(c.check === 'power' || OL.STATS.includes(c.check), `${e.id}: unknown stat ${c.check}`);
+    checkChoice(e.id, c);
     for (const o of c.win ? [c.win, c.lose] : [c]) {
-      for (const k in o) assert(OUT.includes(k) || (o === c && ['pick', 'cost'].includes(k)), `${e.id}: unknown field ${k}`);
-      checkText(e.id, o.text);
       if (/\{who\}/.test(o.text + (o.moment || ''))) assert(e.cast || o.meet || e.followUp, `${e.id}: {who} is nobody`);
       if (o.bond || o.becomes) assert(e.cast || o.meet, `${e.id}: bond or becomes needs a cast`);
       for (const r of [o.meet, o.becomes].filter(Boolean)) assert(ROLES.includes(r), `${e.id}: unknown role ${r}`);
@@ -72,16 +90,22 @@ function check(life, where) {
     if (p.alive && ['partner', 'spouse'].includes(p.role)) assert(p.age >= 18 && life.age >= 18, `${where}: a partner is under 18`);
     if (p.alive && p.role === 'crush') assert.equal(p.age, life.age, `${where}: a crush is a different age`);
   }
+  assert(life.spent >= 0 && life.spent <= 9, `${where}: ${life.spent} spent of ${OL.freeTime(life)}`);
+  assert(life.traits.length <= OL.MAX_TRAITS && !life.traits.some(t => life.traits.includes(OL.traits[t].hates)), `${where}: traits clash`);
   // Every state must survive a save and load unchanged.
   const plain = l => { const c = JSON.parse(JSON.stringify(l)); if (c.past) c.past = JSON.parse(c.past); return c; };
   assert.deepStrictEqual(plain(OL.repair(JSON.parse(JSON.stringify(life)))), plain(life), `${where}: changed by save and load`);
 }
 // Uses the menus the way a restless player would. Some lives never open them at all.
 const acted = new Set();
+// Half the time the player plays the minigame, well or badly, sometimes with a power. Otherwise fate decides.
+const played = new Set();
+const outcome = (life, game) => { if (!game || OL.rand() < 0.5) return null; played.add(game); return { score: OL.rand() < 0.1 ? 1 : OL.rand(), power: !!life.power && OL.rand() < 0.3 }; };
+const traitsSeen = new Set(), dreams = new Set(), moves = new Set(), dreamed = new Set();
 const kind = i => i.id.replace(/-\d+$/, '');
 const offered = new Set();
 function act(life) {
-  for (let n = life.id % 4; n > 0 && life.alive && !life.queue.length; n--) {
+  for (let n = life.id % 4 * 2; n > 0 && life.alive && !life.queue.length; n--) {
     const all = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(i => ({ ...i, tab }))));
     assert.equal(new Set(all.map(i => i.id)).size, all.length, 'two menu items share an id');
     all.forEach(i => offered.add(kind(i)));
@@ -94,7 +118,7 @@ function act(life) {
     const own = focus.length && OL.rand() < 0.5 ? open.filter(i => i.id.startsWith(OL.pick(focus)) && !i.sure) : [];
     const it = OL.pick(own.length ? own : fresh.length ? fresh : open);
     const before = life.log.at(-1).lines.length;
-    assert(OL.act(life, it.tab, it.id), `${it.id}: refused`);
+    assert(OL.act(life, it.tab, it.id, outcome(life, it.play)), `${it.id}: refused`);
     if (it.once) assert.equal(OL.menu(life, it.tab).flatMap(g => g.items).some(i => i.id === it.id && !i.locked), false, `${it.id} can be repeated`);
     acted.add(kind(it));
     assert(life.queue.length || it.id === 'power-rewind' || life.log.at(-1).lines.length > before, `${it.id} showed nothing`);
@@ -120,7 +144,11 @@ function live(life) {
       assert.equal(OL.nextYear(life), false, 'a year passed with an event unanswered');
       const open = OL.pending(life).choices.map((c, i) => c.locked ? -1 : i).filter(i => i >= 0);
       assert(open.length, `${id}: every choice is locked`);
-      assert(OL.choose(life, OL.pick(open)), `${id}: choice refused`);
+      const now = OL.pending(life);
+      const n = OL.pick(open);
+      if (OL.events.get(id).make) OL.events.get(id).make(life).choices.forEach(c => checkChoice(id, c));
+      if (id === 'match' && now.choices[n].power) moves.add(`${life.career.kind} ${life.power.id}`);
+      assert(OL.choose(life, n, outcome(life, now.choices[n].play)), `${id}: choice refused`);
       const last = life.log.at(-1).lines.filter(l => l.k === 'event').at(-1);
       assert(!/[{}]|undefined|someone's own|NaN/.test(last.t + last.r + last.c), `${id}: broken text: ${last.r}`);
       seen.add(id);
@@ -139,6 +167,8 @@ function live(life) {
     return live(life);
   }
   check(life, 'at death');
+  life.traits.forEach(t => traitsSeen.add(t));
+  life.goals.forEach(g => { dreamed.add(g.id); if (g.done) dreams.add(g.id); });
   assert.equal(OL.nextYear(life), false);
   assert(Number.isFinite(OL.summary(life).score));
   assert(life.age >= 18, 'a child died');
@@ -196,17 +226,36 @@ for (const id in OL.powers) for (const path of ['hero', 'villain', 'hidden']) fo
   OL.effects.path(life, path);
   if (i > 1) Object.assign(life.power, { level: 8, rep: 50, secret: 20 });
   if (i === 1) OL.effects.expose(life);
+  OL.effects.goal(life, 'master');
   live(life);
   endings.add(OL.summary(life).title);
 }
-// Athletes with powers, so the sporting uses are always tried.
-for (const id of ['strength', 'speed']) for (let i = 0; i < 6; i++) {
+// Athletes with every power in every sport, hidden, exposed and in the Open League.
+for (const id in OL.powers) for (const sport of Object.values(OL.sports)) for (let i = 0; i < 3; i++) {
   const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'always' });
   Object.assign(life.fate, { id });
   Object.assign(life, { age: 20, school: null });
   OL.effects.awaken(life);
-  OL.effects.career(life, ['athlete', 'curling']);
+  OL.effects.career(life, ['athlete', sport.name.toLowerCase()]);
   life.career.standing = 90;
+  if (i === 0) life.power.level = 5;
+  if (i === 1) OL.effects.expose(life);
+  if (i === 2) OL.effects.openLeague(life);
+  // One whole match, using the power at every chance. A refresh in the middle must change nothing.
+  assert(OL.act(life, 'work', 'athlete-compete'), 'could not start a match');
+  let rounds = 0;
+  while (life.queue[0] && life.queue[0].id === 'match') {
+    const now = OL.pending(life);
+    const n = now.choices.findIndex(c => c.power);
+    assert(n >= 0, 'no power move offered');
+    check(life, 'mid-match');
+    assert.deepStrictEqual(OL.pending(OL.repair(JSON.parse(JSON.stringify(life)))), now, 'a refresh changed the match');
+    OL.choose(life, n);
+    moves.add(`${life.career.kind} ${id}`);
+    rounds++;
+  }
+  assert(rounds === 4 && life.queue[0].id === 'match-end', `a match lasted ${rounds} moments`);
+  while (life.queue.length) { seen.add(life.queue[0].id); OL.choose(life, 0); }
   live(life);
 }
 // The setting: Never means never, Always means everyone, Random means a few.
@@ -228,6 +277,8 @@ for (const id in PLANS) {
     else if (OL.families[setup.family].royal) setup.family = 'Goat farmers';
     const life = OL.newLife(setup);
     let was = false;
+    const dream = { athlete: 'champion', musician: 'star', politician: 'lead', crime: 'crown', business: 'boss' }[id];
+    if (dream) OL.effects.goal(life, dream);
     while (life.alive) {
       OL.nextYear(life);
       const want = [...PLANS[id], `career-${id}`, ...['train', 'compete', 'gig', 'song', 'tour', 'class', 'audition', 'doors', 'law', 'run', 'launch', 'team', 'turf', 'racket', 'low', 'ribbon', 'charity'].map(a => `${id}-${a}`)];
@@ -235,22 +286,82 @@ for (const id in PLANS) {
         if (life.queue.length) {
           const open = OL.pending(life).choices.map((c, n) => c.locked ? -1 : n).filter(n => n >= 0);
           seen.add(life.queue[0].id);
-          OL.choose(life, life.queue[0].id.startsWith('start-') ? open[0] : OL.pick(open));
+          OL.choose(life, life.queue[0].id.startsWith('start-') && !life.queue[0].id.startsWith('start-athlete') ? open[0] : OL.pick(open));
           continue;
         }
         const next = ['work', 'activities'].flatMap(tab => OL.menu(life, tab).flatMap(g => g.items.map(x => ({ ...x, tab })))).find(x => want.includes(x.id) && !x.locked);
         if (!next) break;
-        OL.act(life, next.tab, next.id);
+        OL.act(life, next.tab, next.id, outcome(life, next.play));
         acted.add(kind(next));
       }
       if (life.career && life.career.id === id) was = true;
     }
     started += was;
     topped += !!life.flags[`top-${id}`];
+    life.goals.forEach(g => { dreamed.add(g.id); if (g.done) dreams.add(g.id); });
   }
   assert(started && topped, `${id}: started ${started}, reached the top ${topped} of ${N}`);
   ambition.push(`${id} ${Math.round(started / N * 100)}%/${Math.round(topped / N * 100)}%`);
 }
+// People of habit: each spends every free moment on one kind of thing, and becomes known for it.
+const earned = {};
+for (const [id, t] of Object.entries(OL.traits)) {
+  const at = [];
+  for (let i = 0; i < 12; i++) {
+    const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers' });
+    let when = 0;
+    const dream = { iron: 'strong', daredevil: 'trips', good: 'saint' }[id];
+    if (dream) OL.effects.goal(life, dream);
+    while (life.alive) {
+      OL.nextYear(life);
+      for (let safety = 0; safety < 40 && life.alive; safety++) {
+        if (life.queue.length) {
+          const open = OL.pending(life).choices.map((c, n) => c.locked ? -1 : n).filter(n => n >= 0);
+          seen.add(life.queue[0].id);
+          OL.choose(life, OL.pick(open), null);
+          continue;
+        }
+        const next = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(x => ({ ...x, tab })))).find(x => !x.locked && (!life.job && !life.career && life.age >= 18 && x.id.startsWith('apply-') || !x.sure && x.time && (OL.habits.find(([re]) => re.test(x.id)) || [])[1] === t.habit));
+        if (!next) break;
+        OL.act(life, next.tab, next.id, null);
+        acted.add(kind(next));
+      }
+      if (!when && life.traits.includes(id)) when = life.age;
+    }
+    check(life, `habit ${t.habit}`);
+    life.traits.forEach(x => traitsSeen.add(x));
+    life.goals.forEach(g => { dreamed.add(g.id); if (g.done) dreams.add(g.id); });
+    if (when) at.push(when);
+  }
+  assert(at.length >= 9, `${id}: only ${at.length} of 12 focused lives earned it`);
+  earned[id] = at.sort((a, b) => a - b)[at.length >> 1];
+}
+assert.deepStrictEqual(Object.keys(OL.traits).filter(t => !traitsSeen.has(t)), [], 'traits nobody earned');
+assert.deepStrictEqual(Object.keys(OL.goals).filter(g => !dreamed.has(g)), [], 'dreams never offered');
+assert.deepStrictEqual(Object.keys(OL.goals).filter(g => !dreams.has(g)), [], 'dreams that never come true');
+assert.deepStrictEqual(GAMES.filter(g => !played.has(g)), [], 'minigames nothing uses');
+for (const m of moves) if (m.startsWith('test ')) moves.delete(m); // a made-up sport from the tests above
+assert.equal(moves.size, Object.keys(OL.sports).length * Object.keys(OL.powers).length, 'a power move was never used');
+
+// A good player beats fate, a careless one does worse, and nobody can spend more time than the year has.
+{
+  const rate = result => { let n = 0; for (let i = 0; i < 400; i++) {
+    const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'never' });
+    Object.assign(life, { age: 30, money: 100, queue: [{ id: 'teen-exam' }], stats: { ...life.stats, smarts: 50 }, school: { at: 'college', course: 'arts', grade: 50, year: 0 } });
+    const before = life.log.at(-1).lines.length;
+    OL.choose(life, 0, result);
+    n += life.log.at(-1).lines[before].r === OL.events.get('teen-exam').choices[0].win.text;
+  } return n / 400; };
+  const [good, fate, bad] = [rate({ score: 1 }), rate(null), rate({ score: 0.1 })];
+  assert(good === 1 && bad === 0 && fate > 0.4 && fate < 0.6, `minigame odds: ${good} ${fate} ${bad}`);
+  const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers' });
+  Object.assign(life, { age: 30, spent: 0 });
+  const free = OL.freeTime(life);
+  let done = 0;
+  for (const h in OL.hobbies) done += OL.act(life, 'activities', `hobby-${h}`);
+  assert.equal(done, free, 'the year has no limit');
+}
+
 const untried = [...offered].filter(id => !acted.has(id));
 assert.deepStrictEqual(untried, [], 'actions that never worked');
 const unseen = [...OL.events.keys()].filter(id => !seen.has(id));
@@ -279,7 +390,7 @@ for (const bad of [null, 5, 'x', [], {}, { v: 1 }, { v: 2, stats: {}, age: 3 }, 
 const base = JSON.parse(JSON.stringify(OL.newLife(OL.randomSetup())));
 // A save from Step 1 has none of the newer fields.
 const step1 = { ...base, age: 30, name: 'Old' };
-for (const k of ['school', 'finalGrade', 'degrees', 'job', 'pension', 'applying', 'debt', 'invest', 'houses', 'cars', 'ills', 'hobbies', 'prison', 'charge', 'wanted', 'did', 'career', 'powers', 'fate', 'power', 'past']) delete step1[k];
+for (const k of ['school', 'finalGrade', 'degrees', 'job', 'pension', 'applying', 'debt', 'invest', 'houses', 'cars', 'ills', 'hobbies', 'prison', 'charge', 'wanted', 'did', 'career', 'powers', 'fate', 'power', 'past', 'look', 'spent', 'deeds', 'traits', 'goals', 'deal', 'match']) delete step1[k];
 const moved = OL.repair(step1);
 check(moved, 'Step 1 save');
 assert(moved.finalGrade >= 30 && moved.name === 'Old');
@@ -297,4 +408,6 @@ console.log(`${acted.size} kinds of action, all used.`);
 styles.forEach((s, i) => { s.net.sort((a, b) => a - b); s.age.sort((a, b) => a - b); console.log(`  ${i} actions a year: median age ${at(s.age, .5)}, net worth 10% ${OL.cash(at(s.net, .1))}, median ${OL.cash(at(s.net, .5))}, 90% ${OL.cash(at(s.net, .9))}`); });
 console.log(`Trying for a career from birth (started/reached the top): ${ambition.join(', ')}.`);
 console.log(`Superpowers: ${[...OL.events.values()].filter(e => ['powers', 'hero', 'villain', 'hidden'].includes(e.theme)).length} events, ${endings.size} endings seen, ${rewinds} deaths undone. Random setting gave powers to ${Math.round(some * 100)}%.`);
+console.log(`A focused life earns each trait at age: ${Object.entries(earned).map(([t, a]) => `${t} ${a}`).join(', ')}.`);
+console.log(`Depth: ${traitsSeen.size} traits earned, ${dreams.size} of ${Object.keys(OL.goals).length} dreams came true, ${moves.size} power moves in sport, ${played.size} minigames.`);
 console.log(`Years with an event: ${Math.round(eventYears / years * 100)}%.`);

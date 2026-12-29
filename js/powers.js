@@ -1,6 +1,6 @@
 // Superpowers. life.fate is a power that has not shown itself yet, life.power is one that has.
 (() => {
-  const { clamp, chance, note, item, addPerson, line } = OL.kit;
+  const { clamp, chance, won, note, item, addPerson, line } = OL.kit;
   const { int, pick } = OL;
   const POWER_CHANCE = 8; // per cent, when the setting is Random
   const REWIND_WAIT = 10; // years
@@ -143,12 +143,12 @@
     const groups = [{ id: 'power', title: OL.powerName(life), facts, intro: `Weakness: ${d.weak.text[0].toLowerCase()}${d.weak.text.slice(1)}`, items: [
       ...(p.id === 'rewind' ? [it('rewind', 'Undo the last year', () => { OL.rewind(life); return null; }, { sure: true, note: `Then wait ${REWIND_WAIT} years to do it again`, locked: OL.rewindWait(life) })] : []),
       it('train', 'Train in secret', () => ({ text: pick(TRAIN), training: gain(), fitness: 2, happiness: -1 }), { locked: maxed }),
-      ...(life.prison ? [it('breakout', 'Break out of prison', () => chance(OL.powerOdds(life) - 15)
+      ...(life.prison ? [it('breakout', 'Break out of prison', () => won(OL.powerOdds(life) - 15)
         ? { text: `${d.sound} There is a hole in the wall, and it is shaped like you.`, escape: true, secret: -30, happiness: 12, moment: 'Broke out of prison with a superpower.' }
         : { text: 'The walls are lined with something that hums. You get a lump on your head and more time.', parole: 2, health: -5, happiness: -6 })] : []),
     ] }];
     if (life.prison) return groups;
-    groups[0].items.push(it('push', 'Push your limits in the open', () => chance(OL.powerOdds(life) + 15)
+    groups[0].items.push(it('push', 'Push your limits in the open', () => won(OL.powerOdds(life) + 15)
       ? { text: 'You go further than ever before. Somebody\'s dog sees everything.', training: gain() + 18, secret: -7, happiness: 4 }
       : { text: 'It gets away from you. You wake up in a hedge, in a different postcode.', training: 10, secret: -9, health: -8 }, { locked: maxed }));
     groups[0].items.push(it('lay-low', 'Protect your secret', () => ({ text: pick(['You buy thick glasses and trip over in public. It is very convincing.', 'You are seen losing an arm wrestle to a child.', 'You start a rumour that you are allergic to capes.']), secret: 18, happiness: -2 }), { locked: p.exposed ? 'Everyone knows' : '' }));
@@ -162,14 +162,14 @@
       const hero = p.path === 'hero';
       const foe = OL.living(life, 'nemesis')[0];
       const work = [hero
-        ? it('patrol', 'Go on patrol', () => chance(OL.powerOdds(life) + 10)
+        ? it('patrol', 'Go on patrol', () => won(OL.powerOdds(life) + 10)
           ? { text: pick(['You stop a runaway tram with one hand and sign a cast with the other.', 'You foil a jewel thief, return a lost child and rescue the same cat twice.', 'A bank robber sees you, sighs and puts it all back.']), rep: 10, karma: 5, secret: -5, training: 10, happiness: 5 }
           : { text: 'You save the day, but not the day\'s windows. The mayor sends an invoice.', rep: -3, health: -5, secret: -6 })
-        : it('scheme', 'Carry out a scheme', () => chance(OL.powerOdds(life) + 5)
+        : it('scheme', 'Carry out a scheme', () => won(OL.powerOdds(life) + 5)
           ? { text: pick(['You steal the town clock and rent it back by the hour.', 'You hold the city\'s teabags to ransom. It takes four minutes.', 'You empty a vault and leave a review.']), rep: 11, money: life.age < 18 ? 200 : 4000 * p.level, karma: -9, secret: -6, training: 10, happiness: 5 }
           : { text: 'Your monologue goes on too long. Everyone has left, including the hostage.', rep: -3, health: -5, secret: -6 })];
       if (foe) {
-        work.push(it('fight', `Face ${foe.name}`, () => chance(OL.powerOdds(life))
+        work.push(it('fight', `Face ${foe.name}`, () => won(OL.powerOdds(life))
           ? { text: `${d.sound} It lasts nine minutes and ruins a fountain. {who} limps away, impressed.`, rep: 15, bond: 8, health: -4, training: 16, secret: -6, happiness: 8 }
           : { text: '{who} knows your weakness, and has it printed on a card. You are thrown through a billboard of yourself.', rep: -4, bond: 4, health: -9, training: 8, secret: -8, cause: `in a final battle with ${foe.name}` }, { who: foe.id }));
       }

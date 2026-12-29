@@ -67,7 +67,51 @@
 
   // The comic-book look is on whenever the life on screen has a power.
   const comic = on => document.documentElement.toggleAttribute('data-comic', !!on);
-  const save = () => { saveFailed = !store.save(slot, life); };
+  const save = () => { saveFailed = !store.save(slot, life); trophies(); };
+
+  // ---------- banners and trophies ----------
+  const news = [];
+  OL.onNews = (kind, title, text) => news.push({ kind, title, text });
+  function trophies() {
+    const have = store.trophies();
+    const won = OL.trophies.filter(t => !(t.id in have) && t.when(life));
+    if (!won.length) return;
+    store.award(won.map(t => t.id), `${life.name} ${life.last}`);
+    for (const t of won.slice(0, 2)) OL.onNews('trophy', t.name, t.text);
+    if (won.length > 2) OL.onNews('trophy', `${won.length - 2} more trophies`, 'See them all from the start screen');
+  }
+  const banners = h('div', { class: 'banners', role: 'status' });
+  document.body.append(banners);
+  function announce() {
+    if (news.length) OL.sound('win');
+    for (const n of news.splice(0)) {
+      const b = h('button', { type: 'button', class: `banner ${n.kind}`, onclick: () => b.remove() }, h('small', {}, { trait: 'New trait', dream: 'Life dream', trophy: 'Trophy', title: 'Title' }[n.kind]), h('strong', {}, n.title), h('span', {}, n.text));
+      banners.append(b);
+      setTimeout(() => b.remove(), 5200);
+    }
+  }
+  function showTrophies() {
+    const have = store.trophies();
+    sheet('Trophies', [h('p', { class: 'hint' }, `${OL.trophies.filter(t => t.id in have).length} of ${OL.trophies.length}. They stay here from one life to the next.`),
+      h('ul', { class: 'trophies' }, OL.trophies.map(t => h('li', { class: t.id in have ? 'won' : '' }, OL.icon('cup'), h('span', {}, h('b', {}, t.name), t.text, t.id in have && h('small', {}, `Won by ${have[t.id]}`)))))]);
+  }
+
+  // ---------- faces ----------
+  const face = (p, more = {}) => p.role === 'pet' ? OL.petFace(p.kind, p.id) : OL.portrait({ look: OL.faceOf(p), age: p.age, mood: p.bond, gone: !p.alive, mask: p.role === 'ally' ? 'hero' : p.role === 'nemesis' ? 'villain' : '', ...more });
+
+  // ---------- minigames ----------
+  const gamesOn = () => store.settings().games !== false;
+  // Plays the minigame if there is one, then calls then(result). null means fate decides.
+  function playFor(game, title, then) {
+    if (!game || !gamesOn()) return then(null);
+    const { stat } = OL.gameInfo[game];
+    const pow = life.power;
+    const inMatch = !!life.match;
+    OL.arcade({
+      game, title, stat: cap(stat), value: life.stats[stat], age: life.age, place: OL.place(life), look: OL.lookNow(life), power: pow && pow.id, assist: pow && OL.assists[pow.id],
+      risky: pow && (inMatch && life.career.open ? 'Allowed here' : inMatch ? 'The referees may notice' : pow.exposed ? 'Everybody knows already' : 'Somebody may notice'),
+    }, then);
+  }
 
   // ---------- light and dark ----------
   const isDark = () => (store.settings().mode || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
@@ -75,6 +119,14 @@
     document.documentElement.dataset.mode = dark ? 'dark' : 'light';
     for (const b of document.querySelectorAll('.mode')) b.textContent = dark ? 'Light mode' : 'Dark mode';
   }
+  const soundBtn = () => {
+    const label = () => store.settings().sound === false ? 'Sound off' : 'Sound on';
+    return btn(label(), e => { store.setSettings({ sound: store.settings().sound === false }); e.target.textContent = label(); OL.sound('good'); }, 'quiet');
+  };
+  const gamesBtn = () => {
+    const label = () => gamesOn() ? 'Minigames on' : 'Minigames off';
+    return btn(label(), e => { store.setSettings({ games: !gamesOn() }); e.target.textContent = label(); }, 'quiet');
+  };
   function modeBtn() {
     const dark = document.documentElement.dataset.mode === 'dark';
     return btn(dark ? 'Light mode' : 'Dark mode', () => {
@@ -91,13 +143,13 @@
     store.setSettings({ slot: 0 });
     document.documentElement.dataset.stage = 'baby';
     screen('home',
-      h('header', { class: 'cover' },
-        rings([90, 70, 30, 50, 75, 95, 60, 40, 85]),
+      h('header', { class: 'cover title' }, OL.scene('home'),
         h('h1', {}, 'Origin Life'),
-        h('p', {}, 'One tap, one year. Try to make it a good one.')),
+        h('p', {}, 'One tap, one year. Try to make it a good one.'),
+        h('div', { class: 'faces' }, [1, 9, 17, 34, 55, 80].map(age => OL.portrait({ look: 162373, age, mood: age === 17 ? 20 : 80, mask: age === 34 ? 'hero' : '' })))),
       message && h('p', { class: 'notice', role: 'status' }, message),
       h('ul', { class: 'slots' }, store.slots.map(slotRow)),
-      h('footer', { class: 'row' }, modeBtn()));
+      h('footer', {}, btn([OL.icon('cup'), `Trophies: ${OL.trophies.filter(t => t.id in store.trophies()).length} of ${OL.trophies.length}`], showTrophies, 'cups'), h('div', { class: 'row' }, modeBtn(), soundBtn(), gamesBtn())));
   }
 
   function slotRow(n) {
@@ -115,7 +167,7 @@
         btn('Load a backup', () => backupSheet(n), 'quiet'));
     }
     return h('li', { class: 'slot', 'data-stage': stage(saved.age) },
-      btn([rings(saved.rings), h('span', {}, `${saved.name} ${saved.last}`,
+      btn([OL.portrait(OL.lookNow(saved)), h('span', {}, `${saved.name} ${saved.last}`,
         h('small', {}, saved.alive ? `Age ${saved.age}, ${saved.country}` : `Died at ${saved.age}. See how it went.`))], () => play(n, saved), 'open'),
       h('div', { class: 'row' },
         btn('Backup', () => backupSheet(n, saved), 'quiet'),
@@ -181,11 +233,14 @@
       document.getElementById('last').value = setup.last;
     };
     const names = Object.keys(OL.countries).map(c => [c, c]);
+    const faces = h('div', { class: 'faces' });
+    const drawFaces = () => faces.replaceChildren(...[1, 12, 30, 72].map(age => OL.portrait({ look: setup.look, age, mood: 80 })));
+    drawFaces();
     screen('create',
       h('header', { class: 'bar' }, btn('Back', () => showHome(), 'quiet'), h('h1', {}, 'New life'),
         btn('Shuffle', () => showCreate(n), 'quiet')),
       h('form', { id: 'new-life', onsubmit: e => { e.preventDefault(); begin(n, setup); } },
-        h('p', {}, 'Dealt at random. Change anything you like.'),
+        h('div', { class: 'preview' }, faces, h('div', {}, h('p', {}, 'Dealt at random. Change anything you like.'), btn('New face', () => { setup.look = OL.int(0, 999999); drawFaces(); }, '', { id: 'reface' }))),
         h('div', { class: 'grid' },
           text('name', 'First name'), text('last', 'Last name'),
           select('country', 'Country', names, newName), select('gender', 'Gender', options(OL.GENDERS), newName),
@@ -206,6 +261,7 @@
 
   function begin(n, setup) {
     const { country, gender } = setup;
+    OL.sound('year');
     play(n, OL.newLife({ ...setup, name: setup.name.trim() || OL.firstName(country, gender), last: setup.last.trim() || OL.pick(OL.countries[country].last) }));
     save();
     render();
@@ -215,6 +271,7 @@
   function play(n, loaded) {
     slot = n;
     life = loaded;
+    shown = null;
     store.setSettings({ slot: n });
     render();
   }
@@ -224,10 +281,31 @@
   const guarded = action => () => {
     if (performance.now() < dockReady) return;
     if (action() === false) return;
+    settle();
+  };
+  function settle() {
     save();
     render();
     dockReady = performance.now() + 350;
-  };
+  }
+  // The sound of the newest thing in the log.
+  function hear(before) {
+    if (!life.alive) return OL.sound('end');
+    const l = life.log.at(-1).lines.at(-1);
+    if (life.log.at(-1).age !== before) return OL.sound('year');
+    const sum = Object.entries((l && l.fx) || {}).reduce((n, [k, v]) => n + (k === 'money' || k === 'value' ? Math.sign(v) * 4 : ['heat', 'parole'].includes(k) ? -v : v), 0);
+    OL.sound(sum > 3 ? 'good' : sum < -3 ? 'bad' : 'tap');
+  }
+  let shown = null; // the stats on screen before this render, so bars can move and changes can show
+  function choose(i, c) {
+    playFor(c.play, c.label, result => {
+      if (c.power || (result && result.power)) OL.sound('power');
+      if (!OL.choose(life, i, result)) return;
+      if (!c.power) hear(life.log.at(-1).age);
+      settle();
+    });
+    return false;
+  }
 
   function fxChips(fx) {
     return h('p', { class: 'fx' }, Object.entries(fx || {}).map(([s, n]) =>
@@ -244,23 +322,26 @@
     if (!life.alive) return showEnd();
     const now = OL.pending(life);
     const s = stage(life.age);
+    const old = shown || life.stats;
+    shown = { ...life.stats };
     comic(life.power);
     document.documentElement.dataset.stage = s;
+    const who = now && OL.person(life, now.who);
     const log = h('main', { class: 'log', 'aria-label': 'Life log' }, life.log.map(y =>
       h('section', { 'data-stage': stage(y.age) }, h('h2', {}, y.age === 0 ? 'Born' : `Age ${y.age}`,
         y.net ? h('small', { class: y.net > 0 ? 'up' : 'down' }, `${y.net > 0 ? '+' : '−'}${cash(Math.abs(y.net))}`) : null), y.lines.map(logLine))));
-    const card = now && h('div', { class: 'card', 'aria-live': 'polite' }, now.comic && life.power && h('b', { class: 'burst', 'aria-hidden': 'true' }, OL.powers[life.power.id].sound), h('p', {}, now.text));
+    const card = now && h('div', { class: `card${who ? ' with' : ''}`, 'aria-live': 'polite' }, life.match && scoreboard(), who && h('div', { class: 'speaker' }, face(who), h('small', {}, who.name)), now.comic && life.power && h('b', { class: 'burst', 'aria-hidden': 'true' }, OL.powers[life.power.id].sound), h('p', {}, now.text));
     if (card) log.lastElementChild.append(card);
 
-    screen('game',
-      h('header', { class: 'top' },
+    screen(`game${now ? ' asking' : ''}${life.match ? ' in-match' : ''}`,
+      h('header', { class: 'top' }, OL.scene(OL.place(life)),
         h('div', { class: 'who' },
-          h('button', { type: 'button', class: 'me', onclick: showLife, 'aria-label': `${life.name} ${life.last}, age ${life.age}. My life and saves` }, rings(life.rings),
+          h('button', { type: 'button', class: 'me', onclick: showLife, 'aria-label': `${life.name} ${life.last}, age ${life.age}. My life and saves` }, OL.portrait(OL.lookNow(life)),
             h('span', {}, h('strong', {}, `${life.name} ${life.last}`), h('small', {}, `Age ${life.age}. My life ›`))),
           h('strong', { class: 'money' }, cash(life.money), life.debt > 0 && h('small', {}, `Owes ${cash(life.debt)}`))),
         h('dl', { class: 'stats' }, OL.STATS.map(k => h('div', { class: `stat ${k}` },
-          h('dt', {}, cap(k)), h('dd', {}, life.stats[k]),
-          h('i', { style: `--v:${life.stats[k]}%`, 'aria-hidden': 'true' })))),
+          h('dt', {}, cap(k)), h('dd', {}, life.stats[k] !== old[k] && h('span', { class: `change ${life.stats[k] > old[k] ? 'up' : 'down'}`, 'aria-hidden': 'true' }, `${life.stats[k] > old[k] ? '+' : '−'}${Math.abs(life.stats[k] - old[k])}`), life.stats[k]),
+          h('i', { style: `--v:${life.stats[k]}%;--from:${old[k]}%`, 'aria-hidden': 'true' })))),
         life.power && h('div', { class: 'powerbar' },
           h('strong', {}, life.power.alias || OL.powers[life.power.id].name), h('span', {}, `Level ${life.power.level}`),
           h('span', {}, life.power.exposed ? 'Identity exposed' : `Secret identity ${life.power.secret}`),
@@ -268,13 +349,30 @@
       saveFailed && h('p', { class: 'notice', role: 'alert' }, 'This year could not be saved. Your device may be full or blocking storage.'),
       log,
       h('footer', { class: 'dock' }, now
-        ? now.choices.map((c, i) => btn([c.label, c.cost > 0 && h('small', {}, c.locked ? `Costs ${cash(c.cost)}, you can't afford it` : `Costs ${cash(c.cost)}`)],
-          guarded(() => OL.choose(life, i)), 'choice', { disabled: c.locked }))
-        : [h('div', { class: 'row' }, btn('Next Year', guarded(() => OL.nextYear(life)), 'main huge', { id: 'next' }),
+        ? now.choices.map((c, i) => btn([c.label, choiceNote(c)], guarded(() => choose(i, c)), `choice${c.power ? ' super' : ''}`, { disabled: c.locked }))
+        : [h('p', { class: 'time' }, `Time this year: ${OL.timeLeft(life)} of ${OL.freeTime(life)} left`, h('span', { 'aria-hidden': 'true' }, Array.from({ length: Math.max(OL.freeTime(life), life.spent) }, (_, i) => h('i', { class: i < OL.timeLeft(life) ? 'on' : '' })))),
+          h('div', { class: 'row' }, btn('Next Year', guarded(() => { OL.nextYear(life); hear(-1); }), 'main huge', { id: 'next' }),
             life.power && btn('Powers', () => openMenu('powers', 'Powers'), 'power')),
-          h('nav', { class: 'row' }, OL.tabs(life).filter(([tab]) => tab !== 'powers').map(([tab, name]) => btn(name, () => openMenu(tab, name), 'tab')))]));
+          h('nav', { class: 'row' }, OL.tabs(life).filter(([tab]) => tab !== 'powers').map(([tab, name]) => btn([OL.icon(tab), h('span', {}, name)], () => openMenu(tab, name), 'tab')))]));
     // Show the newest lines. A long question starts at its first line instead.
     log.scrollTop = card ? card.offsetTop - 8 : log.scrollHeight;
+    announce();
+  }
+
+  function choiceNote(c) {
+    const cost = c.cost > 0 && (c.locked ? `Costs ${cash(c.cost)}, you can't afford it` : `Costs ${cash(c.cost)}`);
+    const bits = [cost, c.hint, c.play && gamesOn() && 'Minigame'].filter(Boolean);
+    return bits.length > 0 && h('small', {}, bits.join(' · '));
+  }
+
+  function scoreboard() {
+    const m = life.match;
+    const open = life.career.open;
+    return h('div', { class: 'score-row' },
+      h('div', {}, OL.portrait(OL.lookNow(life)), h('b', {}, m.us), h('small', {}, life.name)),
+      h('span', {}, m.final ? 'Title match' : open ? 'Open League' : OL.sportOf(life).name, h('small', {}, `Moment ${m.round} of 4`)),
+      h('div', {}, OL.portrait({ look: OL.faceOf({ name: m.foe, id: 0 }), age: 30, mood: m.them > m.us ? 90 : 20, mask: open ? 'villain' : '' }), h('b', {}, m.them), h('small', {}, m.foe)),
+      life.power && !open && h('p', { class: 'refs' }, h('small', {}, `Referees' suspicion ${Math.min(100, life.career.sus + m.sus)}`), h('i', { style: `--v:${Math.min(100, life.career.sus + m.sus)}%` })));
   }
 
   // A sheet of groups. Folded groups are one button that opens its own page.
@@ -283,22 +381,27 @@
     const body = d.querySelector('.menu');
     const heading = d.querySelector('h2');
     const go = item => {
-      if (!OL.act(life, tab, item.id)) return;
-      save();
       d.close();
-      render();
-      dockReady = performance.now() + 350;
+      playFor(item.play, item.label, result => {
+        if (!OL.act(life, tab, item.id, result)) return render();
+        if (result && result.power) OL.sound('power'); else hear(life.log.at(-1).age);
+        settle();
+      });
     };
-    const items = g => g.items.map(i => i.sure && !i.locked ? sureBtn(i.label, `Tap again to ${i.label.toLowerCase()}`, () => go(i), 'item', i.note) : btn([i.label, (i.locked || i.note) && h('small', {}, i.locked || i.note)], () => go(i), 'item', { disabled: !!i.locked }));
+    const items = g => g.items.map(i => i.sure && !i.locked ? sureBtn(i.label, `Tap again to ${i.label.toLowerCase()}`, () => go(i), 'item', i.note) : btn([i.label, itemNote(i)], () => go(i), 'item', { disabled: !!i.locked }));
+    const itemNote = i => { const bits = i.locked ? [i.locked] : [i.note, i.play && gamesOn() && 'Minigame', i.time === 0 && !i.sure && 'Takes no time'].filter(Boolean); return bits.length > 0 && h('small', {}, bits.join(' · ')); };
+    const mood = p => p.role === 'pet' ? '' : p.bond >= 80 ? 'Adores you' : p.bond >= 60 ? 'Is close to you' : p.bond >= 40 ? 'Gets on with you' : p.bond >= 20 ? 'Has gone a little cold' : 'Can hardly look at you';
+    const about = g => g.person && [h('div', { class: 'about' }, face(g.person), h('div', {}, h('b', {}, g.note), mood(g.person) && h('p', {}, `${mood(g.person)}.`), g.person.taught > 0 && h('small', {}, `You have taught ${g.person.name} ${g.person.taught} ${g.person.taught === 1 ? 'thing' : 'things'}`))),
+      (g.person.mem || []).length > 0 && h('div', { class: 'memories' }, h('h3', {}, `What ${g.person.name} remembers`), h('ul', {}, g.person.mem.slice().reverse().map(m => h('li', { class: m.v > 0 ? 'fond' : 'sore' }, h('b', {}, `Age ${m.age}`), m.t))))];
     const facts = g => g.facts && g.facts.length > 0 && h('dl', { class: 'facts' }, g.facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
     const bond = g => g.bond !== undefined && h('span', { class: 'bond' }, h('i', { style: `--v:${g.bond}%` }), h('small', {}, `Bond ${g.bond}`));
     const show = open => {
       const groups = OL.menu(life, tab);
       heading.textContent = open ? open.title : name;
       body.replaceChildren(...real(open
-        ? [btn('‹ Back', () => show(), 'quiet back'), open.note && h('p', { class: 'hint' }, open.note), open.intro && h('p', {}, open.intro), facts(open), items(open)]
-        : [groups.map(g => g.fold
-          ? btn([h('span', {}, g.title, g.note && h('small', {}, g.note)), bond(g) || '›'], () => show(g), 'fold')
+        ? [btn('‹ Back', () => show(), 'quiet back'), about(open) || (open.note && h('p', { class: 'hint' }, open.note)), open.intro && h('p', {}, open.intro), facts(open), items(open)]
+        : [life.age >= 5 && tab !== 'money' && h('p', { class: 'hint' }, `${OL.timeLeft(life)} of ${OL.freeTime(life)} free moments left this year`), groups.map(g => g.fold
+          ? btn([g.person && face(g.person), h('span', {}, g.title, g.note && h('small', {}, g.note)), bond(g) || '›'], () => show(g), 'fold')
           : h('section', {}, g.title !== name && h('h3', {}, g.title), g.intro && h('p', {}, g.intro), facts(g), items(g))),
         tab === 'people' && remembered()]));
       heading.focus();
@@ -310,23 +413,37 @@
   function remembered() {
     const gone = life.people.filter(p => !p.alive);
     return gone.length > 0 && h('section', {}, h('h3', {}, 'Remembered'), h('ul', { class: 'people' },
-      gone.map(p => h('li', {}, p.name, h('small', {}, `${cap(OL.roleLabel(p))}, died at ${p.age}`)))));
+      gone.map(p => h('li', {}, face(p), h('span', {}, p.name, h('small', {}, `${cap(OL.roleLabel(p))}, died at ${p.age}`))))));
   }
 
   const momentList = l => h('ul', { class: 'moments' }, l.moments.map(m => h('li', {}, h('b', {}, m.age), m.t)));
 
   function showLife() {
+    const dream = g => { const d = OL.goals[g.id]; return h('li', { class: g.done ? 'done' : '' }, h('b', {}, d.name), h('small', {}, g.done ? `Came true at ${g.done}` : d.show ? d.show(life) : 'Not yet')); };
     sheet('My life', [
-      rings(life.rings, `${life.rings.length} rings, one for each year of life so far`),
+      h('div', { class: 'about big' }, OL.portrait(OL.lookNow(life)), rings(life.rings, `${life.rings.length} rings, one for each year of life so far`)),
       h('p', { class: 'hint' }, 'One ring a year. Warmer rings are happier years.'),
+      h('h3', {}, 'Life dreams'),
+      life.goals.length ? h('ul', { class: 'dreams' }, life.goals.map(dream)) : h('p', {}, 'You choose your first one at 7.'),
+      h('h3', {}, `Who you are becoming (${life.traits.length} of ${OL.MAX_TRAITS})`),
+      life.traits.length > 0 && h('ul', { class: 'traits' }, life.traits.map(t => h('li', {}, h('b', {}, OL.traits[t].name), OL.traits[t].text))),
+      becoming(),
       h('p', {}, `Born in ${life.country} to a family of ${life.family.toLowerCase()}. Generation ${life.gen}.`),
       life.degrees.length > 0 && h('p', {}, `Degrees: ${life.degrees.map(d => OL.courses[d].name).join(', ')}.`),
       h('h3', {}, 'Big moments'),
       life.moments.length ? momentList(life) : h('p', {}, 'None yet. Give it time.'),
       life.ancestors.length > 0 && [h('h3', {}, 'Before you'), h('ul', { class: 'moments' },
         life.ancestors.map(a => h('li', {}, h('b', {}, a.score), `${a.name}, lived to ${a.age}. ${a.title}.`)))],
-      h('div', { class: 'row' }, modeBtn(), btn('Saves', () => { document.querySelector('dialog').close(); showHome(); }, 'quiet')),
+      h('div', { class: 'row' }, modeBtn(), soundBtn(), gamesBtn()),
+      btn('Saves', () => { document.querySelector('dialog').close(); showHome(); }),
     ]);
+  }
+
+  // The habits closest to turning into a trait.
+  function becoming() {
+    const next = Object.entries(OL.traits).filter(([id, t]) => !life.traits.includes(id) && !life.traits.includes(t.hates) && life.deeds[t.habit]).map(([, t]) => ({ name: t.name, part: Math.min(99, Math.round(life.deeds[t.habit] / t.at * 100)) }))
+      .sort((a, b) => b.part - a.part).slice(0, life.traits.length < OL.MAX_TRAITS ? 3 : 0);
+    return next.length ? h('ul', { class: 'becoming' }, next.map(n => h('li', {}, h('span', {}, n.name), h('i', { style: `--v:${n.part}%`, 'aria-hidden': 'true' }), h('small', {}, `${n.part}%`)))) : !life.traits.length && h('p', {}, 'What you do again and again will decide this.');
   }
 
   function showEnd() {
@@ -336,7 +453,7 @@
     document.documentElement.dataset.stage = stage(life.age);
     screen('end',
       h('header', { class: 'cover' },
-        rings(life.rings, `${life.rings.length} rings, one for each year lived`),
+        h('div', { class: 'faces' }, [...new Set([2, 10, 17, 30, 50].filter(a => a < life.age - 3))].slice(-4).map(age => OL.portrait({ ...OL.lookNow(life), age, mood: life.rings[age] === undefined ? 60 : life.rings[age], mask: '', crown: false })), OL.portrait(OL.lookNow(life))),
         h('p', {}, `${life.name} ${life.last}, 0 to ${life.age}`),
         h('h1', {}, title),
         h('p', {}, `Died at ${life.age}, ${life.cause}.`),
@@ -356,10 +473,13 @@
         btn('Saves', () => showHome(), 'quiet')),
       h('section', {}, h('h2', {}, 'How the score adds up'),
         h('table', {}, h('tbody', {}, parts.map(([name, n]) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, n)))))),
+      life.goals.length > 0 && h('section', {}, h('h2', {}, 'Life dreams'), h('ul', { class: 'dreams' }, life.goals.map(g => h('li', { class: g.done ? 'done' : '' }, h('b', {}, OL.goals[g.id].name), h('small', {}, g.done ? `Came true at ${g.done}` : 'Never quite happened'))))),
+      h('section', {}, h('h2', {}, 'Year by year'), rings(life.rings, `${life.rings.length} rings, one for each year lived`), h('p', { class: 'hint' }, 'Warmer rings were happier years.')),
       life.moments.length > 0 && h('section', {}, h('h2', {}, 'Big moments'), momentList(life)),
       h('details', {}, h('summary', {}, 'Read the whole life'),
         life.log.map(y => h('section', {}, h('h3', {}, `Age ${y.age}`), y.lines.map(logLine)))));
     scrollTo(0, 0);
+    announce();
   }
 
   // ---------- start ----------

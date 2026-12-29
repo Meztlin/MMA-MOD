@@ -19,9 +19,17 @@
   const int = (lo, hi) => lo + Math.floor(OL.rand() * (hi - lo + 1));
   const pick = list => list[Math.floor(OL.rand() * list.length)];
   const chance = pct => OL.rand() * 100 < pct;
+  // While an action or choice runs, `play` holds how its minigame went: { score: 0 to 1, power: true if a superpower helped }.
+  let play = null;
+  let judged = false;
+  const verdict = (score, pct) => score * 100 + (pct - 50) * 0.7 >= 60; // a perfect game always wins, a long shot needs a great one
+  const won = pct => { judged = true; return play ? verdict(play.score, pct) : chance(pct); }; // success or failure
+  const effort = () => { judged = true; return play ? 0.5 + play.score : 1; }; // how much you got out of it
   const roles = role => [].concat(role);
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
+  // A steady face for each person, drawn by js/art.js.
+  OL.faceOf = p => p.look || [...`${p.name}${p.id}`].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 999983, 7);
   OL.int = int;
   OL.pick = pick;
 
@@ -48,7 +56,8 @@
     const gender = over.gender || anyGender();
     const taken = life.people.map(p => p.name).concat(life.name);
     let name = OL.firstName(life.country, gender);
-    for (let i = 0; i < 12 && taken.includes(name); i++) name = OL.firstName(life.country, gender);
+    // A big family can use up a country's names, so later ones come from anywhere.
+    for (let i = 0; i < 60 && taken.includes(name); i++) name = OL.firstName(i < 12 ? life.country : pick(Object.keys(OL.countries)), gender);
     const p = { id: life.nextId++, role, name, gender, age: life.age, alive: true, bond: int(50, 80), ...over };
     life.people.push(p);
     return p;
@@ -72,6 +81,7 @@
     const country = pick(Object.keys(OL.countries));
     const gender = anyGender();
     return {
+      look: int(0, 999999),
       name: OL.firstName(country, gender), last: pick(OL.countries[country].last), gender, country,
       family: pick(Object.keys(OL.families).filter(f => !OL.families[f].royal || chance(15))), parents: chance(80) ? 2 : 1, siblings: pick([0, 0, 1, 1, 2, 3]),
       stats: Object.fromEntries(OL.STATS.map(s => [s, s === 'karma' ? 50 : s === 'health' ? int(65, 100) : int(20, 95)])),
@@ -86,6 +96,7 @@
     debt: 0, invest: {}, houses: [], cars: [], ills: [], hobbies: {},
     prison: null, charge: null, wanted: 0, did: {}, career: null,
     powers: 'random', fate: null, power: null, past: null,
+    look: 0, spent: 0, deeds: {}, traits: [], goals: [], deal: [], match: null,
   });
 
   OL.newLife = setup => {
@@ -95,6 +106,7 @@
     });
     life.genes = { ...life.stats };
     life.powers = setup.powers || 'random';
+    life.look = setup.look || int(0, 999999);
     OL.setFate(life);
     const fam = OL.families[life.family];
     const mixed = chance(92);
@@ -163,7 +175,8 @@
     if (out.meet) who = meet(life, out.meet);
     if (who && out.bond) who.bond = clamp(who.bond + out.bond);
     if (who && out.becomes) who.role = out.becomes;
-    if (out.later) life.later.push({ id: out.later.id, who: who && who.id, age: life.age + int(...out.later.years) });
+    if (out.later && !out.later.years[1]) life.queue.unshift({ id: out.later.id, who: who && who.id });
+    else if (out.later) life.later.push({ id: out.later.id, who: who && who.id, age: life.age + int(...out.later.years) });
     for (const k in OL.effects) {
       if (!(k in out)) continue;
       const change = OL.effects[k](life, out[k], who && who.id);
@@ -195,10 +208,10 @@
   function ageBody(life) {
     const { stats, age } = life;
     const drift = {
-      health: age > 45 ? -OL.rand() * (age - 45) / 13 : stats.health < 70 ? 2 : 0,
+      health: age > 45 ? -OL.rand() * (age - 45) / (OL.hasTrait(life, 'iron') ? 20 : 13) : stats.health < 70 ? 2 : 0,
       fitness: age > 35 ? -OL.rand() * 2 : 0,
       looks: age > 40 ? -OL.rand() * 1.5 : 0,
-      happiness: ((life.prison ? 35 : 60) - stats.happiness) * 0.1,
+      happiness: ((life.prison ? 35 : OL.hasTrait(life, 'spirit') ? 70 : OL.hasTrait(life, 'workhorse') ? 54 : 60) - stats.happiness) * 0.1,
     };
     for (const s in drift) stats[s] = clamp(Math.round(stats[s] + drift[s]));
   }
@@ -255,6 +268,7 @@
     OL.remember(life);
     life.age++;
     life.did = {};
+    life.spent = 0;
     life.applying = '';
     startYear(life);
     ageBody(life);
@@ -265,11 +279,13 @@
     if (!life.alive) return true;
     if (life.age >= 14 && !life.into && !life.prison) life.queue.push({ id: 'butterflies' });
     queueDue(life);
+    OL.yearDepth(life);
     if (life.queue.length < 2 && chance(80)) queueRandom(life);
     if (life.queue.length < 2 && chance(12)) queueRandom(life);
     if (!life.queue.length) {
       note(life, OL.fill(life, pick(OL.flavor.filter(f => (f.where === 'prison') === !!life.prison && life.age >= f.age[0] && life.age <= f.age[1])).text));
     }
+    OL.progress(life);
     return true;
   };
 
@@ -283,49 +299,106 @@
   }
 
   // ---------- events ----------
+  // Some events write themselves from the life (`make`), such as a match in progress. Same life, same event.
+  function resolve(life, id) {
+    const e = OL.events.get(id);
+    const full = e.make ? { ...e, ...e.make(life) } : e;
+    return { ...full, choices: full.choices.map((c, i) => ({ ...c, play: c.play || (c.win && OL.eventGames[`${id}/${i}`]) || undefined })) };
+  }
+  const oddsOf = (life, e, c) => clamp((c.check === 'power' ? OL.powerOdds(life) : c.check ? 10 + life.stats[c.check] * 0.8 : c.chance) + OL.edge(life, e) + OL.traitEdge(life, c.check), 3, 97);
+  const ODDS = [[75, 'very likely'], [57, 'likely'], [43, 'even odds'], [24, 'risky'], [0, 'a long shot']];
+  const hint = (life, e, c) => `${c.check ? `${c.check === 'power' ? 'Your power' : cap(c.check)}: ` : ''}${ODDS.find(o => oddsOf(life, e, c) >= o[0])[1]}`;
+
+  // Using a power to win a minigame trains it, and somebody may have noticed.
+  function assist(life, fx) {
+    if (!play || !play.power || !life.power) return;
+    for (const [k, n] of [['secret', -4], ['training', 6]]) { const change = OL.effects[k](life, n); if (change) fx[k] = (fx[k] || 0) + change; }
+    OL.matchAssist(life);
+  }
+  const flawless = life => { if (play && play.score >= 0.97) life.flags['perfect-game'] = true; };
+
   OL.pending = life => {
     const q = life.queue[0];
     if (!q) return null;
-    const e = OL.events.get(q.id);
+    const e = resolve(life, q.id);
     return {
+      id: q.id, theme: e.theme, who: q.who,
       text: OL.fill(life, e.text, q.who),
       comic: ['powers', 'hero', 'villain', 'hidden'].includes(e.theme),
-      choices: e.choices.map(c => ({ label: OL.fill(life, c.pick, q.who), cost: c.cost || 0, locked: (c.cost || 0) > life.money })),
+      choices: e.choices.map(c => ({ label: OL.fill(life, c.pick, q.who), cost: c.cost || 0, locked: (c.cost || 0) > life.money, play: c.play, power: !!c.power, hint: c.win ? cap(hint(life, e, c)) : '' })),
     };
   };
 
-  OL.choose = (life, index) => {
+  OL.choose = (life, index, result = null) => {
     const now = OL.pending(life);
     if (!now || !now.choices[index] || now.choices[index].locked) return false;
+    const e = resolve(life, life.queue[0].id);
     const { id, who } = life.queue.shift();
-    const choice = OL.events.get(id).choices[index];
+    const choice = e.choices[index];
     let out = choice;
+    play = choice.play ? result : null;
+    const fair = !!life.match;
+    if (fair && play && play.power) OL.matchAssist(life);
     if (choice.win) {
-      const odds = (choice.check === 'power' ? OL.powerOdds(life) : choice.check ? 10 + life.stats[choice.check] * 0.8 : choice.chance) + OL.edge(life, OL.events.get(id));
-      out = chance(odds) ? choice.win : choice.lose;
+      out = won(oddsOf(life, e, choice)) ? choice.win : choice.lose;
     }
     const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (choice.cost || 0) }, who);
+    if (!fair) assist(life, fx);
+    flawless(life);
+    play = null;
+    OL.deedForChoice(life, choice, out);
+    if (out.bond) OL.recall(life, whoId, now.choices[index].label, out.bond);
     life.seen[id] = life.age;
     dropStale(life);
     line(life, { k: 'event', t: now.text, c: now.choices[index].label, r: OL.fill(life, out.text, whoId), fx });
     checkHealth(life, out.cause);
+    OL.progress(life);
     return true;
   };
 
   // ---------- actions: things the player starts from a menu ----------
   // OL.menu(life, tab) in js/systems.js lists them. Each one is { id, label, note, cost, locked, once, who, run }.
-  OL.act = (life, tab, id) => {
+  OL.act = (life, tab, id, result = null) => {
     if (!life.alive || life.queue.length) return false;
     const item = OL.menu(life, tab).flatMap(g => g.items).find(i => i.id === id);
     if (!item || item.locked) return false;
     if (item.once) life.did[id] = true;
-    const out = item.run();
-    if (!out) return true; // it queued an event instead
+    life.spent += item.time;
+    OL.deedFor(life, id);
+    play = item.play ? result : null;
+    judged = false;
+    let out = item.run();
+    if (!out) { // it queued an event instead, or rewound time
+      play = null;
+      return true;
+    }
+    // Without a clear win or loss, a good game simply gets you more out of it.
+    if (play && !judged) out = Object.fromEntries(Object.entries(out).map(([k, v]) => [k, typeof v === 'number' && v > 0 && k !== 'heat' ? Math.max(1, Math.round(v * (0.5 + play.score))) : v]));
+    if (out.money > 0 && OL.hasTrait(life, 'ruthless') && /^(crime|business|politician|power)-/.test(id)) out = { ...out, money: Math.round(out.money * 1.25) };
+    out = { ...out, text: freshLine(life, id, item.who, out) };
     const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (item.cost || 0) }, item.who);
+    assist(life, fx);
+    flawless(life);
+    play = null;
+    if (out.bond && item.who) OL.recall(life, item.who, item.label, out.bond);
     line(life, { k: 'act', c: item.label, r: OL.fill(life, out.text, whoId), fx });
     checkHealth(life, out.cause);
+    OL.progress(life);
     return true;
   };
+
+  // Swaps a line you have read in the last years for one you have not. Extra lines are in data/lines.js.
+  function freshLine(life, id, whoId, out) {
+    const name = id.replace(/-\d+$/, '');
+    const who = OL.person(life, whoId);
+    const found = OL.lines[name] || (name === 'time' && who && (OL.lines[`time-${who.role}`] || OL.lines['time-any']));
+    if (!found) return out.text;
+    const [when, lines] = typeof found[0] === 'function' ? found : [() => true, found];
+    if (!when(out)) return out.text;
+    const told = new Set(life.log.slice(-25).flatMap(y => y.lines.map(l => l.r)));
+    const fresh = [out.text, ...lines].filter(t => !told.has(OL.fill(life, t, whoId)));
+    return fresh.length ? pick(fresh) : out.text;
+  }
 
   // Queues one event from a named pool, preferring ones not seen before.
   OL.queuePool = (life, pool) => {
@@ -335,7 +408,7 @@
   };
 
   // For js/systems.js.
-  OL.kit = { clamp, chance, cap, note, line, addPerson, addMoney, meet, checkHealth };
+  OL.kit = { clamp, chance, won, effort, cap, note, line, addPerson, addMoney, meet, checkHealth };
 
   // ---------- the end, and the next generation ----------
   OL.summary = life => {
@@ -350,6 +423,10 @@
       ['Children', Math.min(5, kids) * 25],
       ['Big moments', life.moments.length * 15],
     ];
+    const dreams = life.goals.filter(g => g.done).length;
+    if (dreams) parts.push(['Dreams come true', dreams * 100]);
+    if (life.traits.length) parts.push(['Character', life.traits.length * 20]);
+    if (life.career && life.career.titles) parts.push(['Titles', life.career.titles * 30]);
     if (life.power) parts.push(['Superpower', life.power.level * 10 + life.power.rep * 2]);
     const ending = OL.ending(life);
     return { parts, score: parts.reduce((sum, p) => sum + p[1], 0), title: ending ? ending.title : OL.titles.find(t => t.when(life, happy, kids)).name, ending: ending && ending.text };
@@ -382,6 +459,8 @@
     OL.inheritCareer(life, next);
     next.powers = life.powers;
     OL.setFate(next, life);
+    next.look = OL.faceOf(child);
+    OL.inheritDepth(life, child, next);
     note(next, `You are ${next.name}, ${next.age}. ${life.name} is gone, and the story is yours now.`);
     if (next.money) note(next, `You inherit $${next.money.toLocaleString('en-US')} and a drawer of mystery keys.`);
     if (next.age < 18 && !OL.has(next, 'parent')) note(next, 'A great-aunt with eleven clocks takes you in. It is loud on the hour, but it is home.');
@@ -436,8 +515,10 @@
         ...(l.fx && { fx: numbers(l.fx) }),
       })),
     }));
+    OL.repairDepth(life, raw, { obj, list, whole, numbers, str });
     OL.repairPowers(life, raw, { obj, whole, str });
     OL.repairSystems(life, raw, { obj, list, num, whole, numbers, str });
+    OL.repairMatch(life, raw, { obj, whole, str });
     if (!life.log.length) startYear(life);
     life.ancestors = list(raw.ancestors).map(a => ({ name: str(a.name, 50), age: num(a.age), score: num(a.score), title: str(a.title, 60) }));
     return life;

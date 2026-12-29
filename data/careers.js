@@ -22,7 +22,7 @@ OL.careers = {
     titles: ['Minor Royal', 'Heir to the Throne', 'Monarch'], pay: [30000, 80000, 260000], quit: 'Give up your title',
     faded: 'The people of Lower Vessen replace you with an elected goose. The goose is doing well.' },
 };
-OL.climb = [40, 55, 70, 84]; // standing needed to move up from each rung
+OL.climb = [45, 62, 76, 88]; // standing needed to move up from each rung
 
 const words = s => s.split('|');
 OL.made = {

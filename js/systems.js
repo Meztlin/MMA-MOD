@@ -2,7 +2,7 @@
 // Two halves: what happens by itself each year (OL.yearly) and what the player can choose (OL.menu).
 (() => {
   const OL = globalThis.OL;
-  const { clamp, chance, cap, note, line, addPerson, addMoney, meet, checkHealth } = OL.kit;
+  const { clamp, chance, won, effort, cap, note, line, addPerson, addMoney, meet, checkHealth } = OL.kit;
   const { int, pick } = OL;
   const adult = life => life.age >= 18;
   const cash = n => '$' + Math.round(n).toLocaleString('en-US');
@@ -53,7 +53,7 @@
     if (life.prison) return Math.round(home + pets);
     const rent = life.houses.length ? 0 : life.age < 25 && OL.has(life, 'parent') ? 1000 : 4500;
     const fees = life.school && life.school.at === 'college' ? OL.courses[life.school.course].fee : 0;
-    return Math.round(3000 + rent + fees + Math.max(0, OL.income(life) - 9000) * 0.35 + kids * 1500 + home + pets + life.cars.length * 900);
+    return Math.round((OL.hasTrait(life, 'nester') ? 0.85 : 1) * (3000 + rent + fees + Math.max(0, OL.income(life) - 9000) * 0.35 + kids * 1500 + home + pets + life.cars.length * 900));
   };
   const housePayment = h => Math.min(h.owed, h.price * 0.06);
 
@@ -110,6 +110,7 @@
       return 0;
     },
     bankrupt(life) {
+      life.flags.bankrupt = true;
       if (life.career && life.career.id === 'business') life.career = null;
       Object.assign(life, { debt: 0, invest: {}, houses: [], cars: [], money: Math.min(life.money, 500) });
     },
@@ -136,7 +137,7 @@
 
   function practise(life, id, n) {
     const before = life.hobbies[id] || 0;
-    life.hobbies[id] = clamp(Math.round(before + n));
+    life.hobbies[id] = clamp(Math.round(before + n * (OL.hasTrait(life, 'artist') ? 1.5 : 1)));
     const name = OL.hobbies[id].name.toLowerCase();
     if (before < 50 && life.hobbies[id] >= 50) life.moments.push({ age: life.age, t: `Learned to ${name} properly.` });
     if (before < 100 && life.hobbies[id] === 100) life.moments.push({ age: life.age, t: `Mastered it. Nobody nearby can ${name} better.` });
@@ -238,7 +239,7 @@
   function yearHealth(life) {
     for (const id of [...life.ills]) {
       const ill = OL.illnesses[id];
-      life.stats.health = clamp(life.stats.health - ill.drain);
+      life.stats.health = clamp(life.stats.health - Math.ceil(ill.drain * (OL.hasTrait(life, 'iron') ? 0.6 : 1)));
       checkHealth(life, `after a long argument with ${ill.name.toLowerCase()}`);
       if (!life.alive) return;
       if (chance(ill.mild ? 45 : 12)) {
@@ -260,7 +261,7 @@
   function yearPeople(life) {
     for (const p of OL.living(life)) {
       if (['pet', 'rival', 'nemesis'].includes(p.role)) continue;
-      p.bond = clamp(p.bond - int(0, 3), p.role === 'parent' || p.role === 'child' ? 15 : 0);
+      p.bond = clamp(p.bond - (OL.hasTrait(life, 'heart') ? 0 : int(0, OL.hasTrait(life, 'ruthless') ? 5 : 3)), p.role === 'parent' || p.role === 'child' ? 15 : 0);
       if (p.role === 'friend' && p.bond < 10) {
         p.role = 'old friend';
         note(life, `You and ${p.name} drift apart. Neither of you decides to. It just gets later and later to call.`);
@@ -308,8 +309,8 @@
   // ---------- menus ----------
   // An item is locked when `locked` holds a reason. `once` items can be done once a year. `sure` items ask twice.
   const item = (life, id, label, run, more = {}) => {
-    const it = { id, label, run, once: true, cost: 0, note: more.cost ? cash(more.cost) : '', ...more };
-    it.locked = it.locked || (it.once && life.did[id] ? 'Done for this year' : it.cost > life.money ? `Costs ${cash(it.cost)}, you can't afford it` : '');
+    const it = { id, label, run, once: true, cost: 0, time: more.once === false ? 0 : OL.timeCost(id), play: OL.actionGames[id], note: more.cost ? cash(more.cost) : '', ...more };
+    it.locked = it.locked || (it.once && life.did[id] ? 'Done for this year' : it.time > OL.timeLeft(life) ? 'No time left this year' : it.cost > life.money ? `Costs ${cash(it.cost)}, you can't afford it` : '');
     return it;
   };
 
@@ -340,7 +341,7 @@
         facts: [['Grade', `${OL.letter(s.grade)} (${s.grade})`], ['Year', s.at === 'college' ? `${s.year + 1} of ${OL.courses[s.course].years}` : s.year + 1]],
         items: [
           item(life, 'study', 'Study hard', () => ({ text: pick(['You make flashcards. Then you make flashcards about the flashcards.', 'You read until the words start reading you.', 'You explain algebra to the cat. The cat gets it first.']), grades: 12, smarts: 3, happiness: -3 })),
-          item(life, 'skive', 'Skip class', () => chance(65)
+          item(life, 'skive', 'Skip class', () => won(65)
             ? { text: 'You spend the day on a roof eating crisps. It is a perfect day.', grades: -9, happiness: 7, karma: -1 }
             : { text: 'You hide in the library. A teacher is hiding there too. It is awkward.', grades: -6, happiness: -3 }),
           item(life, 'teacher', s.at === 'college' ? 'Visit your professor' : 'Charm a teacher', () => chance(20 + life.stats.karma * 0.6)
@@ -363,7 +364,7 @@
             ? { text: '{boss} laughs, and tells you about their boat for an hour. You are in.', performance: 9, karma: -2 }
             : { text: 'You compliment {boss} on their baby photo. It is a photo of {boss}.', performance: -6 }),
           item(life, 'ask-promotion', top ? 'Ask for a raise' : 'Ask for a promotion', () => {
-            if (life.job.years >= 2 && chance(life.job.perf - 25)) {
+            if (life.job.years >= 2 && won(life.job.perf - 25)) {
               promote(life);
               return { text: top ? `{boss} slides a number across the desk. It is a good number: ${cash(OL.pay(life))} a year.` : `You are now ${OL.jobTitle(life)}. {boss} shakes your hand for slightly too long.`, happiness: 8 };
             }
@@ -394,7 +395,7 @@
         id: 'college', title: 'Study', fold: true,
         intro: `Final school grade: ${OL.letter(life.finalGrade)}. College fees you can't pay become debt.${life.job ? ' Starting college means leaving your job.' : ''}`,
         items: [
-          item(life, 'evening', 'Evening classes', () => chance(35 + life.stats.smarts * 0.6)
+          item(life, 'evening', 'Evening classes', () => won(35 + life.stats.smarts * 0.6)
             ? (life.finalGrade = clamp(life.finalGrade + 12), { text: `You sit in a tiny chair and learn a great deal. Your final grade rises to ${OL.letter(life.finalGrade)}.`, smarts: 2, happiness: 3 })
             : { text: 'The class is full of people who already know it. You learn where the biscuits are.', smarts: 1 }, { cost: 300, note: '$300. Raises your final school grade' }),
           ...Object.keys(OL.courses).filter(id => !life.degrees.includes(id)).map(id => {
@@ -422,7 +423,7 @@
         item(life, 'yard', 'Lift weights in the yard', () => ({ text: 'You lift a barbell, then a bench, then a man called Little Tony, who asked nicely.', fitness: 8, health: 2 })),
         item(life, 'books', 'Read in the library', () => ({ text: 'You read a law book. You find your mistake on page nine.', smarts: 6 })),
         item(life, 'inmate', 'Make a friend', () => ({ text: '{who} teaches you to make soup in a sock. You decline the soup and keep the friend.', meet: 'friend', happiness: 6 }), { locked: OL.living(life, 'friend').length >= 8 ? 'You have plenty of friends' : '' }),
-        item(life, 'escape', 'Try to escape', () => chance(6 + (life.stats.smarts + life.stats.fitness) / 9)
+        item(life, 'escape', 'Try to escape', () => won(6 + (life.stats.smarts + life.stats.fitness) / 9)
           ? { text: 'You leave in a laundry cart, under forty pillowcases, smelling fantastic. You are on the run.', escape: true, happiness: 14, moment: 'Escaped from prison in a laundry cart.' }
           : { text: 'Your tunnel comes up in the governor\'s office. He is in a meeting about tunnels.', parole: 2, health: -4, happiness: -8 }, { note: 'Failing adds 2 years' }),
       ],
@@ -481,7 +482,7 @@
         : { text: '{who} says "Money?" as if it were the name of a distant planet.', bond: -3 }));
     }
     if (p.role === 'child') {
-      if (p.age < 18) list.push(it('teach', 'Teach something useful', () => ({ text: 'You teach {who} to whistle. This is a mistake that lasts for years.', bond: 8, smarts: 1, happiness: 4 })));
+      if (p.age < 18) list.push(it('teach', 'Teach something useful', () => { p.taught = (p.taught || 0) + 1; return { text: pick(['You teach {who} to whistle. This is a mistake that lasts for years.', 'You and {who} do sums with biscuits. The answers keep disappearing.', 'You show {who} how to lose a game nicely, by losing a lot of games.', 'You teach {who} the names of the stars. You make up two of them, and never say which.']), bond: 8, smarts: 1, happiness: 4 }; }, { note: p.taught ? `Taught ${p.taught} ${p.taught === 1 ? 'thing' : 'things'} so far` : 'It adds up by the time they are 18' }));
       else list.push(it('help', 'Give $1,000', () => ({ text: '{who} says "You did not have to", while already holding it.', bond: 14, karma: 4 }), { cost: 1000 }));
     }
     if (p.role === 'partner') {
@@ -521,8 +522,8 @@
     }
     const order = ['spouse', 'partner', 'child', 'parent', 'sibling', 'crush', 'ally', 'friend', 'nemesis', 'rival', 'pet', 'old friend', 'ex'];
     for (const p of OL.living(life).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role))) {
-      groups.push({ id: `person-${p.id}`, title: p.name, note: `${cap(OL.roleLabel(p))}, ${p.age}`, bond: p.bond, fold: true,
-        intro: (OL.supers.find(s => s.name === p.name) || {}).about, items: personItems(life, p) });
+      groups.push({ id: `person-${p.id}`, title: p.name, note: `${cap(OL.roleLabel(p))}, ${p.age}`, bond: p.bond, fold: true, person: p,
+        intro: (OL.supers.find(s => s.name === p.name) || {}).about, mem: p.mem, items: personItems(life, p) });
     }
     return groups;
   }
@@ -624,17 +625,23 @@
           item(life, 'therapy', 'See a therapist', () => ({ text: 'You talk about the weather for 40 minutes. Then you talk about it.', happiness: 10, karma: 1 }), { cost: 400 }),
           item(life, 'makeover', 'Get a makeover', () => chance(75) ? { text: 'You catch your reflection and hold the door open for it.', looks: 6, happiness: 3 } : { text: 'You are now a slightly different colour from your neck.', looks: -3 }, { cost: 250 }),
         ]),
-        ...(life.age >= 17 && !life.flags.license ? [item(life, 'driving', 'Take a driving test', () => chance(35 + life.stats.smarts * 0.5)
+        ...(life.age >= 17 && !life.flags.license ? [item(life, 'driving', 'Take a driving test', () => won(35 + life.stats.smarts * 0.5)
           ? { text: 'You pass. The examiner kisses the ground, but in a professional way.', flags: 'license', happiness: 8, moment: 'Passed a driving test.' }
           : { text: 'You park perfectly, in a bakery.', happiness: -4 }, { cost: 50 })] : []),
       ],
     }, {
       id: 'hobbies', title: 'Hobbies', fold: true, note: `${Object.keys(life.hobbies).length} started`,
       items: Object.entries(OL.hobbies).map(([id, h]) => item(life, `hobby-${id}`, h.name, () => {
-        practise(life, id, int(5, 9) + life.stats.smarts / 40);
+        practise(life, id, (int(5, 9) + life.stats.smarts / 40) * effort());
         return { text: `${pick(h.lines)} Skill: ${life.hobbies[id]}.`, happiness: 4, smarts: h.smarts, fitness: h.fitness, health: h.health };
       }, { note: `Skill ${life.hobbies[id] || 0}` })),
     }];
+    groups.push({ id: 'giving', title: 'Helping out', fold: true, note: 'Good for your karma',
+      items: [
+        item(life, 'neighbour', 'Help a neighbour', () => ({ text: pick(['You carry shopping up four floors. The lift, it turns out, was working.', 'You find a lost cat. It was not lost. It was visiting.', 'You mow three lawns, one of them by mistake.', 'You read somebody their post, and leave out the worst bit.']), karma: 5, happiness: 4, ...(chance(15) && { meet: 'friend' }) })),
+        item(life, 'volunteer', 'Volunteer', () => ({ text: pick(['You serve soup to 200 people and learn 200 names.', 'You paint a playground. You also paint a bench, a bin and yourself.', 'You sort donated shoes. There is an odd number of them. There is always an odd number.']), karma: 7, happiness: 3, smarts: 1 }), { locked: life.age < 10 ? 'You can start at 10' : '' }),
+        ...(kid ? [] : [item(life, 'donate', 'Give $500 to someone who needs it', () => ({ text: 'You do it without leaving your name. You think about it on the bus, and miss your stop.', karma: 9, happiness: 5 }), { cost: 500 })]),
+      ] });
     if (!kid) {
       groups.push({ id: 'travel', title: 'Travel', fold: true, note: life.wanted ? 'Risky while you are wanted' : 'One big trip a year',
         items: Object.entries(OL.trips).map(([id, t]) => item(life, `trip-${id}`, t.name, () => {
@@ -652,7 +659,7 @@
     if (life.age >= 10) {
       groups.push({ id: 'crime', title: 'Crime', fold: true, note: 'Bad for your karma', intro: kid ? 'Under 18, getting caught means community service.' : 'Getting caught means court, and maybe prison.',
         items: Object.entries(OL.crimes).filter(([, c]) => life.age >= c.age).map(([id, c]) => item(life, `crime-${id}`, c.name, () => {
-          if (chance(clamp(c.ease + 20 + life.stats[c.stat] * 0.6, 5, 90))) return { text: c.win, money: int(...c.loot), karma: -Math.min(20, 4 + c.sentence * 2), happiness: 3 };
+          if (won(clamp(c.ease + 20 + life.stats[c.stat] * 0.6 + (OL.hasTrait(life, 'fingers') ? 12 : 0), 5, 90))) return { text: c.win, flags: `did-${id}`, money: int(...c.loot), karma: -Math.min(20, 4 + c.sentence * 2), happiness: 3 };
           if (kid) return { text: 'You are caught at once. You spend forty Saturdays scraping gum off a bridge.', karma: -4, happiness: -9 };
           life.charge = { id };
           OL.queuePool(life, 'court');

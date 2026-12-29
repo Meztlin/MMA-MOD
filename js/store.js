@@ -2,6 +2,7 @@
 (() => {
   const SLOTS = 5;
   const key = n => `origin-life-slot-${n}`;
+  const TROPHIES = 'origin-life-trophies';
   const SETTINGS = 'origin-life-settings';
 
   const read = k => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -24,6 +25,9 @@
       const file = parse(text);
       return file && file.app === 'origin-life' ? OL.repair(file.life) : null;
     },
+    // Trophies belong to the device, not to one life: { id: name of the person who won it }
+    trophies: () => { const t = parse(read(TROPHIES)); return t && typeof t === 'object' && !Array.isArray(t) ? t : {}; },
+    award(ids, name) { write(TROPHIES, JSON.stringify({ ...OL.store.trophies(), ...Object.fromEntries(ids.map(id => [id, name])) })); },
     settings: () => parse(read(SETTINGS)) || {},
     setSettings(change) { write(SETTINGS, JSON.stringify({ ...OL.store.settings(), ...change })); },
   };
