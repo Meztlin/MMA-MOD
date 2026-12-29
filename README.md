@@ -2,7 +2,7 @@
 
 A funny, text-based life simulator for phones. One tap, one year. Plain HTML, CSS and JavaScript, with no accounts, ads or server. It works offline.
 
-**Status:** Step 1 of 4 is done: the core loop, saves and 85 starter events. Life systems, special careers and superpowers come next.
+**Status:** Steps 1 and 2 of 4 are done: the core loop, saves, life systems and 138 events. Special careers and superpowers come next.
 
 ## Play
 
@@ -30,6 +30,8 @@ Add a block to a file in `data/events/`:
 | `repeat` | Can happen again after this many years. Without it, once per life |
 | `weight` | How likely it is compared to others. The default is 1 |
 | `followUp` | `true` if it only happens through another event's `later` |
+| `pool` | `interview`, `date` or `court`: used when the player starts one of those. Also set `followUp` |
+| `where` | `'prison'` if it only happens there |
 
 | Choice or outcome field | Meaning |
 |---|---|
@@ -39,8 +41,14 @@ Add a block to a file in `data/events/`:
 | `meet`, `becomes`, `bond` | Add a person, change their role, change how close you are |
 | `flags`, `later`, `moment` | Remember something, schedule a follow-up, add a line to the life summary |
 | `cause` | How you died, if this outcome takes the last of your health |
+| `grades`, `performance`, `skill`, `parole` | Change school grade, job performance, a hobby (`['music', 5]`) or years left in prison |
+| `hire`, `fired`, `promote`, `sentence`, `split`, `bankrupt`, `crash`, `escape` | Big changes. See `OL.effects` in `js/systems.js` |
 
 A new data file also has to be listed in `index.html` and `sw.js`. The test tells you if you forget.
+
+## Change jobs, homes, pets and prices
+
+Jobs and courses are in `data/work.js`. Homes, cars, funds, pets, hobbies, trips, crimes and illnesses are in `data/lifestyle.js`. Adding an entry is enough for it to show up in the game.
 
 ## Test
 

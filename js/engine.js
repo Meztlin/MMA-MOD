@@ -6,6 +6,7 @@
   OL.events = new Map();
   OL.flavor = [];
   OL.rand = Math.random;
+  OL.effects = {}; // extra outcome fields, added by js/systems.js: name -> (life, value, whoId) => change to show
 
   const LABELS = {
     parent: { f: 'mother', m: 'father', n: 'parent' },
@@ -32,7 +33,7 @@
   };
 
   // ---------- people ----------
-  OL.roleLabel = p => p.role === 'crush' && p.age >= 18 ? 'old flame' : (LABELS[p.role] || {})[p.gender] || p.role;
+  OL.roleLabel = p => p.role === 'pet' ? p.kind : p.role === 'crush' && p.age >= 18 ? 'old flame' : (LABELS[p.role] || {})[p.gender] || p.role;
   OL.living = (life, ...want) => life.people.filter(p => p.alive && (!want.length || want.includes(p.role)));
   OL.has = (life, ...want) => OL.living(life, ...want).length > 0;
   OL.person = (life, id) => life.people.find(p => p.id === id);
@@ -80,6 +81,9 @@
     v: 1, name: '', last: '', gender: 'n', country: '', family: '', stats: {}, genes: {}, money: 0,
     age: 0, alive: true, cause: '', into: '', gen: 1, nextId: 1,
     people: [], queue: [], later: [], seen: {}, flags: {}, moments: [], rings: [], log: [], ancestors: [],
+    school: null, finalGrade: 0, degrees: [], job: null, pension: 0, applying: '',
+    debt: 0, invest: {}, houses: [], cars: [], ills: [], hobbies: {},
+    prison: null, charge: null, wanted: 0, did: {},
   });
 
   OL.newLife = setup => {
@@ -117,10 +121,21 @@
     const role = who ? OL.roleLabel(who) : 'someone';
     const words = {
       name: life.name, last: life.last, country: life.country, age: life.age,
-      who: who ? who.name : 'someone', role, Role: cap(role),
+      who: who ? who.name : 'someone', role, Role: cap(role), ...OL.words(life),
     };
     return text.replace(/\{(\w+)\}/g, (all, key) => key in words ? words[key] : all);
   };
+
+  // Bills you can't cover become debt. Children never owe money: their family pays.
+  function addMoney(life, amount) {
+    const before = life.money - life.debt;
+    life.money = Math.round(life.money + amount);
+    if (life.money < 0) {
+      if (life.age >= 18) life.debt -= life.money;
+      life.money = 0;
+    }
+    return life.money - life.debt - before;
+  }
 
   // ---------- outcomes: the only code that changes stats, money and people ----------
   function apply(life, out, whoId) {
@@ -134,10 +149,8 @@
       if (life.stats[s] !== before) fx[s] = life.stats[s] - before;
     }
     if (out.money) {
-      const before = life.money;
-      // shortcut: money stops at 0, replace with real debt in Step 2
-      life.money = Math.max(0, Math.round(before + out.money));
-      if (life.money !== before) fx.money = life.money - before;
+      const change = addMoney(life, out.money);
+      if (change) fx.money = change;
     }
     for (const f of [].concat(out.flags || [])) life.flags[f] = true;
     if (out.into) life.into = out.into;
@@ -146,6 +159,11 @@
     if (who && out.bond) who.bond = clamp(who.bond + out.bond);
     if (who && out.becomes) who.role = out.becomes;
     if (out.later) life.later.push({ id: out.later.id, who: who && who.id, age: life.age + int(...out.later.years) });
+    for (const k in OL.effects) {
+      if (!(k in out)) continue;
+      const change = OL.effects[k](life, out[k], who && who.id);
+      if (change) fx[k] = change;
+    }
     if (out.moment) life.moments.push({ age: life.age, t: OL.fill(life, out.moment, who && who.id) });
     return { fx, whoId: who && who.id };
   }
@@ -175,7 +193,7 @@
       health: age > 45 ? -OL.rand() * (age - 45) / 13 : stats.health < 70 ? 2 : 0,
       fitness: age > 35 ? -OL.rand() * 2 : 0,
       looks: age > 40 ? -OL.rand() * 1.5 : 0,
-      happiness: (60 - stats.happiness) * 0.1,
+      happiness: ((life.prison ? 35 : 60) - stats.happiness) * 0.1,
     };
     for (const s in drift) stats[s] = clamp(Math.round(stats[s] + drift[s]));
   }
@@ -184,9 +202,9 @@
     for (const p of life.people) {
       if (!p.alive) continue;
       p.age++;
-      if (OL.rand() >= mortality(p.age, 75)) continue;
+      if (OL.rand() >= (p.role === 'pet' ? OL.petMortality(p) : mortality(p.age, 75))) continue;
       p.alive = false;
-      const close = ['parent', 'sibling', 'spouse', 'partner', 'child'].includes(p.role);
+      const close = ['parent', 'sibling', 'spouse', 'partner', 'child', 'pet'].includes(p.role);
       if (!close && p.role !== 'friend') continue;
       const { fx } = apply(life, { happiness: p.role === 'spouse' || p.role === 'child' ? -22 : close ? -14 : -8 });
       line(life, { k: 'loss', t: `Your ${OL.roleLabel(p)} ${p.name} dies at ${p.age}. ${pick(OL.griefs)}`, fx });
@@ -198,7 +216,7 @@
   }
 
   OL.canHappen = (life, e) => {
-    if (e.followUp || life.age < e.age[0] || life.age > e.age[1]) return false;
+    if (e.followUp || (e.where === 'prison') !== !!life.prison || life.age < e.age[0] || life.age > e.age[1]) return false;
     if (e.id in life.seen && !(e.repeat && life.age - life.seen[e.id] >= e.repeat)) return false;
     if (e.when && !e.when(life)) return false;
     return !e.cast || castFor(life, e).length > 0;
@@ -214,6 +232,7 @@
   }
 
   function queueDue(life) {
+    if (life.prison) return; // the outside world waits
     const due = life.later.filter(l => l.age <= life.age);
     life.later = life.later.filter(l => l.age > life.age);
     for (const d of due) {
@@ -229,22 +248,21 @@
   OL.nextYear = life => {
     if (!life.alive || life.queue.length) return false;
     life.age++;
+    life.did = {};
+    life.applying = '';
     startYear(life);
     ageBody(life);
     agePeople(life);
-    if (OL.rand() < mortality(life.age, life.stats.health)) die(life, pick(life.age > 65 ? OL.deaths.old : OL.deaths.sudden));
+    OL.yearly(life);
+    if (life.alive && OL.rand() < mortality(life.age, life.stats.health)) die(life, pick(life.age > 65 ? OL.deaths.old : OL.deaths.sudden));
     checkHealth(life);
     if (!life.alive) return true;
-    if (life.age === 5) note(life, 'You start school. The scissors are round and the rules are not.');
-    if (life.age === 18) note(life, 'You are officially an adult. Nobody sends the manual.');
-    // shortcut: placeholder income so choices with a cost are possible, replace with jobs in Step 2
-    if (life.age >= 18) life.money += int(200, 1800);
-    if (life.age >= 14 && !life.into) life.queue.push({ id: 'butterflies' });
+    if (life.age >= 14 && !life.into && !life.prison) life.queue.push({ id: 'butterflies' });
     queueDue(life);
     if (life.queue.length < 2 && chance(80)) queueRandom(life);
     if (life.queue.length < 2 && chance(12)) queueRandom(life);
     if (!life.queue.length) {
-      note(life, OL.fill(life, pick(OL.flavor.filter(f => life.age >= f.age[0] && life.age <= f.age[1])).text));
+      note(life, OL.fill(life, pick(OL.flavor.filter(f => (f.where === 'prison') === !!life.prison && life.age >= f.age[0] && life.age <= f.age[1])).text));
     }
     return true;
   };
@@ -267,7 +285,7 @@
     const choice = OL.events.get(id).choices[index];
     let out = choice;
     if (choice.win) {
-      const odds = choice.check ? 10 + life.stats[choice.check] * 0.8 : choice.chance;
+      const odds = (choice.check ? 10 + life.stats[choice.check] * 0.8 : choice.chance) + OL.edge(life, OL.events.get(id));
       out = chance(odds) ? choice.win : choice.lose;
     }
     const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (choice.cost || 0) }, who);
@@ -276,6 +294,31 @@
     checkHealth(life, out.cause);
     return true;
   };
+
+  // ---------- actions: things the player starts from a menu ----------
+  // OL.menu(life, tab) in js/systems.js lists them. Each one is { id, label, note, cost, locked, once, who, run }.
+  OL.act = (life, tab, id) => {
+    if (!life.alive || life.queue.length) return false;
+    const item = OL.menu(life, tab).flatMap(g => g.items).find(i => i.id === id);
+    if (!item || item.locked) return false;
+    if (item.once) life.did[id] = true;
+    const out = item.run();
+    if (!out) return true; // it queued an event instead
+    const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (item.cost || 0) }, item.who);
+    line(life, { k: 'act', c: item.label, r: OL.fill(life, out.text, whoId), fx });
+    checkHealth(life, out.cause);
+    return true;
+  };
+
+  // Queues one event from a named pool, preferring ones not seen before.
+  OL.queuePool = (life, pool) => {
+    const all = [...OL.events.values()].filter(e => e.pool === pool);
+    const fresh = all.filter(e => !(e.id in life.seen));
+    life.queue.push({ id: pick(fresh.length ? fresh : all).id });
+  };
+
+  // For js/systems.js.
+  OL.kit = { clamp, chance, cap, note, line, addPerson, addMoney, meet, checkHealth };
 
   // ---------- the end, and the next generation ----------
   OL.summary = life => {
@@ -286,7 +329,7 @@
       ['Years lived', life.age * 5],
       ['Average happiness', Math.round(happy * 3)],
       ['Final stats', Math.round(avg * 2)],
-      ['Money', Math.min(300, Math.round(Math.log10(life.money + 1) * 40))],
+      ['Net worth', Math.min(300, Math.round(Math.log10(Math.max(0, OL.netWorth(life)) + 1) * 40))],
       ['Children', Math.min(5, kids) * 25],
       ['Big moments', life.moments.length * 15],
     ];
@@ -302,7 +345,7 @@
     const next = Object.assign(blank(), {
       name: child.name, last: life.last, gender: child.gender, country: life.country, family: life.family,
       age: child.age, gen: life.gen + 1, nextId: life.nextId,
-      money: Math.floor(life.money / OL.heirs(life).length),
+      money: Math.max(0, Math.floor(OL.netWorth(life) / OL.heirs(life).length)),
       ancestors: [...life.ancestors, { name: `${life.name} ${life.last}`, age: life.age, score, title }],
     });
     for (const s of OL.STATS) next.genes[s] = clamp(Math.round((life.genes[s] + int(20, 95)) / 2));
@@ -312,9 +355,11 @@
     for (const p of life.people) {
       if (p.role === 'spouse' || p.role === 'partner') next.people.push({ ...p, role: 'parent' });
       if (p.role === 'child' && p.id !== childId) next.people.push({ ...p, role: 'sibling' });
+      if (p.role === 'pet' && p.alive) next.people.push({ ...p });
     }
     if (next.age >= 6) meetFriend(next);
     startYear(next);
+    OL.settle(next);
     note(next, `You are ${next.name}, ${next.age}. ${life.name} is gone, and the story is yours now.`);
     if (next.money) note(next, `You inherit $${next.money.toLocaleString('en-US')} and a drawer of mystery keys.`);
     if (next.age < 18 && !OL.has(next, 'parent')) note(next, 'A great-aunt with eleven clocks takes you in. It is loud on the hour, but it is home.');
@@ -351,6 +396,7 @@
     life.people = list(raw.people).map(p => ({
       id: num(p.id), role: str(p.role, 20) || 'friend', name: str(p.name, 24) || 'Someone', gender: gender(p.gender),
       age: whole(p.age, 0, 130), alive: p.alive !== false, bond: whole(p.bond, 0, 100),
+      ...(p.role === 'pet' && { kind: Object.hasOwn(OL.pets, p.kind) ? p.kind : 'cat' }),
     }));
     life.nextId = Math.max(num(raw.nextId, 1), 1, ...life.people.map(p => p.id + 1));
     const known = q => OL.events.has(q.id) && (!OL.events.get(q.id).cast || OL.person(life, q.who));
@@ -361,13 +407,14 @@
     life.moments = list(raw.moments).map(m => ({ age: num(m.age), t: str(m.t) }));
     life.rings = (Array.isArray(raw.rings) ? raw.rings : []).slice(0, 130).map(r => whole(r, 0, 100));
     life.log = list(raw.log).slice(-130).map(y => ({
-      age: num(y.age),
+      age: num(y.age), ...(Number.isFinite(y.net) && { net: y.net }),
       lines: list(y.lines).map(l => ({
-        k: str(l.k, 10), t: str(l.t, 800),
-        ...(l.k === 'event' && { c: str(l.c), r: str(l.r, 800) }),
+        k: str(l.k, 10), ...(l.k !== 'act' && { t: str(l.t, 800) }),
+        ...((l.k === 'event' || l.k === 'act') && { c: str(l.c), r: str(l.r, 800) }),
         ...(l.fx && { fx: numbers(l.fx) }),
       })),
     }));
+    OL.repairSystems(life, raw, { obj, list, num, whole, numbers, str });
     if (!life.log.length) startYear(life);
     life.ancestors = list(raw.ancestors).map(a => ({ name: str(a.name, 50), age: num(a.age), score: num(a.score), title: str(a.title, 60) }));
     return life;

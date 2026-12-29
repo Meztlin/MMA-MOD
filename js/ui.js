@@ -20,16 +20,17 @@
     return el;
   }
   const btn = (label, onclick, cls = '', props = {}) => h('button', { type: 'button', class: cls, onclick, ...props }, label);
-  const cash = n => '$' + n.toLocaleString('en-US');
+  const cash = OL.cash;
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
   // Destructive buttons ask once more in place: confirm() is blocked in some embedded browsers.
-  function sureBtn(label, sure, action, cls = 'quiet') {
-    const b = btn(label, () => {
+  function sureBtn(label, sure, action, cls = 'quiet', note = '') {
+    const face = () => [label, note && h('small', {}, note)].filter(Boolean);
+    const b = btn(face(), () => {
       if (b.dataset.armed) return action();
       b.dataset.armed = '1';
       b.textContent = sure;
-      setTimeout(() => { delete b.dataset.armed; b.textContent = label; }, 4000);
+      setTimeout(() => { delete b.dataset.armed; b.replaceChildren(...face()); }, 4000);
     }, cls);
     return b;
   }
@@ -224,13 +225,13 @@
 
   function fxChips(fx) {
     return h('p', { class: 'fx' }, Object.entries(fx || {}).map(([s, n]) =>
-      h('span', { class: n > 0 ? 'up' : 'down' }, s === 'money' ? `${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
+      h('span', { class: (s === 'parole' ? n < 0 : n > 0) ? 'up' : 'down' }, s === 'money' ? `${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
   }
 
   function logLine(l) {
     const chips = l.fx && Object.keys(l.fx).length ? fxChips(l.fx) : null;
-    if (l.k !== 'event') return h('div', { class: `line ${l.k}` }, h('p', {}, l.t), chips);
-    return h('div', { class: 'line event' }, h('p', {}, l.t), h('p', { class: 'picked' }, l.c), h('p', {}, l.r), chips);
+    if (l.k !== 'event' && l.k !== 'act') return h('div', { class: `line ${l.k}` }, h('p', {}, l.t), chips);
+    return h('div', { class: `line ${l.k}` }, l.t && h('p', {}, l.t), h('p', { class: 'picked' }, l.c), h('p', {}, l.r), chips);
   }
 
   function render() {
@@ -239,15 +240,17 @@
     const s = stage(life.age);
     document.documentElement.dataset.stage = s;
     const log = h('main', { class: 'log', 'aria-label': 'Life log' }, life.log.map(y =>
-      h('section', { 'data-stage': stage(y.age) }, h('h2', {}, y.age === 0 ? 'Born' : `Age ${y.age}`), y.lines.map(logLine))));
+      h('section', { 'data-stage': stage(y.age) }, h('h2', {}, y.age === 0 ? 'Born' : `Age ${y.age}`,
+        y.net ? h('small', { class: y.net > 0 ? 'up' : 'down' }, `${y.net > 0 ? '+' : '−'}${cash(Math.abs(y.net))}`) : null), y.lines.map(logLine))));
     const card = now && h('div', { class: 'card', 'aria-live': 'polite' }, h('p', {}, now.text));
     if (card) log.lastElementChild.append(card);
 
     screen('game',
       h('header', { class: 'top' },
-        h('div', { class: 'who' }, rings(life.rings),
-          h('h1', {}, `${life.name} ${life.last}`, h('small', {}, `Age ${life.age}`)),
-          h('strong', { class: 'money' }, cash(life.money))),
+        h('div', { class: 'who' },
+          h('button', { type: 'button', class: 'me', onclick: showLife, 'aria-label': `${life.name} ${life.last}, age ${life.age}. My life and saves` }, rings(life.rings),
+            h('span', {}, h('strong', {}, `${life.name} ${life.last}`), h('small', {}, `Age ${life.age}. My life ›`))),
+          h('strong', { class: 'money' }, cash(life.money), life.debt > 0 && h('small', {}, `Owes ${cash(life.debt)}`))),
         h('dl', { class: 'stats' }, OL.STATS.map(k => h('div', { class: `stat ${k}` },
           h('dt', {}, cap(k)), h('dd', {}, life.stats[k]),
           h('i', { style: `--v:${life.stats[k]}%`, 'aria-hidden': 'true' }))))),
@@ -257,20 +260,45 @@
         ? now.choices.map((c, i) => btn([c.label, c.cost > 0 && h('small', {}, c.locked ? `Costs ${cash(c.cost)}, you can't afford it` : `Costs ${cash(c.cost)}`)],
           guarded(() => OL.choose(life, i)), 'choice', { disabled: c.locked }))
         : [btn('Next Year', guarded(() => OL.nextYear(life)), 'main huge', { id: 'next' }),
-          h('div', { class: 'row' }, btn('People', showPeople, 'quiet'), btn('My life', showLife, 'quiet'), btn('Saves', () => showHome(), 'quiet'))]));
+          h('nav', { class: 'row' }, OL.tabs(life).map(([tab, name]) => btn(name, () => openMenu(tab, name), 'tab')))]));
     // Show the newest lines. A long question starts at its first line instead.
     log.scrollTop = card ? card.offsetTop - 8 : log.scrollHeight;
   }
 
-  function showPeople() {
-    const alive = OL.living(life);
+  // A sheet of groups. Folded groups are one button that opens its own page.
+  function openMenu(tab, name) {
+    const d = sheet(name, h('div', { class: 'menu' }));
+    const body = d.querySelector('.menu');
+    const heading = d.querySelector('h2');
+    const go = item => {
+      if (!OL.act(life, tab, item.id)) return;
+      save();
+      d.close();
+      render();
+      dockReady = performance.now() + 350;
+    };
+    const items = g => g.items.map(i => i.sure && !i.locked ? sureBtn(i.label, `Tap again to ${i.label.toLowerCase()}`, () => go(i), 'item', i.note) : btn([i.label, (i.locked || i.note) && h('small', {}, i.locked || i.note)], () => go(i), 'item', { disabled: !!i.locked }));
+    const facts = g => g.facts && g.facts.length > 0 && h('dl', { class: 'facts' }, g.facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v))));
+    const bond = g => g.bond !== undefined && h('span', { class: 'bond' }, h('i', { style: `--v:${g.bond}%` }), h('small', {}, `Bond ${g.bond}`));
+    const show = open => {
+      const groups = OL.menu(life, tab);
+      heading.textContent = open ? open.title : name;
+      body.replaceChildren(...real(open
+        ? [btn('‹ Back', () => show(), 'quiet back'), open.note && h('p', { class: 'hint' }, open.note), open.intro && h('p', {}, open.intro), facts(open), items(open)]
+        : [groups.map(g => g.fold
+          ? btn([h('span', {}, g.title, g.note && h('small', {}, g.note)), bond(g) || '›'], () => show(g), 'fold')
+          : h('section', {}, g.title !== name && h('h3', {}, g.title), g.intro && h('p', {}, g.intro), facts(g), items(g))),
+        tab === 'people' && remembered()]));
+      heading.focus();
+      d.scrollTop = 0;
+    };
+    show();
+  }
+
+  function remembered() {
     const gone = life.people.filter(p => !p.alive);
-    const row = p => h('li', {}, h('span', {}, p.name, h('small', {}, `${cap(OL.roleLabel(p))}, ${p.alive ? p.age : `died at ${p.age}`}`)),
-      p.alive && h('span', { class: 'bond' }, h('i', { style: `--v:${p.bond}%` }), h('small', {}, `Bond ${p.bond}`)));
-    sheet('People', [
-      alive.length ? h('ul', { class: 'people' }, alive.map(row)) : h('p', {}, 'Nobody right now. Keep going, people turn up.'),
-      gone.length > 0 && [h('h3', {}, 'Remembered'), h('ul', { class: 'people' }, gone.map(row))],
-    ]);
+    return gone.length > 0 && h('section', {}, h('h3', {}, 'Remembered'), h('ul', { class: 'people' },
+      gone.map(p => h('li', {}, p.name, h('small', {}, `${cap(OL.roleLabel(p))}, died at ${p.age}`)))));
   }
 
   const momentList = l => h('ul', { class: 'moments' }, l.moments.map(m => h('li', {}, h('b', {}, m.age), m.t)));
@@ -280,11 +308,12 @@
       rings(life.rings, `${life.rings.length} rings, one for each year of life so far`),
       h('p', { class: 'hint' }, 'One ring a year. Warmer rings are happier years.'),
       h('p', {}, `Born in ${life.country} to a family of ${life.family.toLowerCase()}. Generation ${life.gen}.`),
+      life.degrees.length > 0 && h('p', {}, `Degrees: ${life.degrees.map(d => OL.courses[d].name).join(', ')}.`),
       h('h3', {}, 'Big moments'),
       life.moments.length ? momentList(life) : h('p', {}, 'None yet. Give it time.'),
       life.ancestors.length > 0 && [h('h3', {}, 'Before you'), h('ul', { class: 'moments' },
         life.ancestors.map(a => h('li', {}, h('b', {}, a.score), `${a.name}, lived to ${a.age}. ${a.title}.`)))],
-      modeBtn(),
+      h('div', { class: 'row' }, modeBtn(), btn('Saves', () => { document.querySelector('dialog').close(); showHome(); }, 'quiet')),
     ]);
   }
 

@@ -88,9 +88,9 @@ const server = http.createServer((req, res) => {
     if (!dark && age >= 30) {
       dark = true;
       await shot('4-adult');
-      await page.getByRole('button', { name: 'People' }).click({ timeout: 500 }).then(async () => { await shot('5-people'); await page.getByRole('button', { name: 'Close' }).click(); }).catch(() => { dark = false; });
+      await page.getByRole('button', { name: 'People', exact: true }).click({ timeout: 500 }).then(async () => { await shot('5-people'); await page.getByRole('button', { name: 'Close' }).click(); }).catch(() => { dark = false; });
       if (dark) {
-        await page.getByRole('button', { name: 'My life' }).click();
+        await page.locator('.me').click();
         await page.locator('dialog .mode').click();
         assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), 'dark');
         await page.getByRole('button', { name: 'Close' }).click();
@@ -119,18 +119,83 @@ const server = http.createServer((req, res) => {
   const heir = JSON.parse(await saved(2));
   assert.deepEqual([heir.name, heir.age, heir.gen, heir.money, heir.ancestors[0].name.startsWith('Ada')], ['Bo', 9, 2, 1000, true]);
   await reload();
-  assert.equal(await page.locator('.who h1').innerText().then(t => t.includes('Bo')), true);
+  assert.equal(await page.locator('.who .me').innerText().then(t => t.includes('Bo')), true);
 
   while (!await page.locator('#next').count()) await click('.choice:not([disabled])');
-  for (const name of ['People', 'My life']) { // this heir has a late parent and an ancestor, so every section shows
-    await page.getByRole('button', { name, exact: true }).click();
-    await fits(name);
-    await shot(`9-${name}`);
-    await page.getByRole('button', { name: 'Close' }).click();
-  }
+  await page.locator('.me').click(); // this heir has an ancestor, so every section shows
+  await fits('My life');
+  await shot('9-life');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // Open every menu and every folded page, as a child and as an adult with a bit of everything.
+  const tour = async who => {
+    for (let t = 0; t < 4; t++) {
+      await page.locator('.tab').nth(t).click();
+      await fits(`${who} menu ${t}`);
+      await shot(`m-${who}-${t}`);
+      for (let f = 0; f < await page.locator('.fold').count(); f++) {
+        await page.locator('.fold').nth(f).click();
+        await fits(`${who} menu ${t} page ${f}`);
+        if (f < 2) await shot(`m-${who}-${t}-${f}`);
+        await page.locator('.back').click();
+      }
+      await page.getByRole('button', { name: 'Close' }).click();
+    }
+  };
+  await tour('kid');
+
+  // An action is used once, shows its result, and is saved straight away.
+  await page.locator('.tab').first().click();
+  await page.getByRole('button', { name: 'Study hard' }).click();
+  assert(await page.locator('.line.act').last().innerText().then(t => t.includes('Study hard') && t.includes('Grades')));
+  await reload();
+  await page.locator('.tab').first().click();
+  assert.equal(await page.getByRole('button', { name: 'Study hard' }).isDisabled(), true, 'a refresh allowed the same action twice');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  const kid = await saved(2);
+  await page.evaluate(() => {
+    const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
+    Object.assign(life, { age: 34, into: 'any', finalGrade: 80, degrees: ['science'], money: 60000, debt: 12000, queue: [], did: {}, school: null,
+      job: { id: 'lab', level: 1, perf: 60, years: 3, raise: 0, boss: 'Priya' }, invest: { wild: 900 }, ills: ['tooth'],
+      houses: [{ id: 'boat', price: 38000, value: 41000, owed: 9000 }], cars: [{ id: 'van', value: 8000 }], hobbies: { music: 55 } });
+    life.flags.license = true;
+    life.people.push({ id: life.nextId++, role: 'spouse', name: 'Kit', gender: 'n', age: 33, alive: true, bond: 70 },
+      { id: life.nextId++, role: 'pet', kind: 'goat', name: 'Gerald', gender: 'n', age: 3, alive: true, bond: 90 });
+    localStorage.setItem('origin-life-slot-2', JSON.stringify(life));
+  });
+  await reload();
+  await fits('adult');
+  await shot('10-adult');
+  await tour('adult');
+  // Big decisions need a second tap.
+  await page.locator('.tab').first().click();
+  await page.getByRole('button', { name: 'Quit', exact: true }).click();
+  assert.equal(JSON.parse(await saved(2)).job.id, 'lab', 'one tap quit the job');
+  assert.equal(await page.getByRole('button', { name: 'Tap again to quit' }).count(), 1);
+  await page.getByRole('button', { name: 'Close' }).click();
+  // Apply for a job: the interview takes over the dock and survives a refresh.
+  await page.locator('.tab').first().click();
+  await page.getByRole('button', { name: 'Find a new job' }).click();
+  await page.getByRole('button', { name: 'Teacher' }).click();
+  await reload();
+  assert(await page.locator('.card').innerText().then(t => t.includes('Interview for teacher')));
+  await fits('interview');
+  await click('.choice:not([disabled])');
+  await fits('after interview');
+  await page.evaluate(() => {
+    const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
+    Object.assign(life, { job: null, prison: { years: 5, served: 1 }, did: {} });
+    localStorage.setItem('origin-life-slot-2', JSON.stringify(life));
+  });
+  await reload();
+  await tour('prison');
+  await page.evaluate(text => localStorage.setItem('origin-life-slot-2', text), kid);
+  await reload();
 
   // Backup, delete, restore. The damaged slot is reported and left alone.
-  await page.getByRole('button', { name: 'Saves' }).click();
+  await page.locator('.me').click();
+  await page.getByRole('button', { name: 'Saves', exact: true }).click();
   await fits('saves');
   await shot('8-saves');
   assert.equal(await page.getByText("Slot 3 can't be read").count(), 1);

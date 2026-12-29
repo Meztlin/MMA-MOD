@@ -15,13 +15,13 @@ for (const [, f] of sw.matchAll(/'([\w./-]+\.\w+)'/g)) assert(fs.existsSync(path
 for (const f of fs.readdirSync(path.join(root, 'data/events'))) assert(scripts.includes(`data/events/${f}`), `${f} is not loaded by index.html`);
 
 // ---------- event data ----------
-const OUT = ['text', ...OL.STATS, 'money', 'flags', 'into', 'meet', 'bond', 'becomes', 'later', 'moment', 'cause'];
-const EVENT = ['id', 'age', 'text', 'choices', 'when', 'cast', 'repeat', 'weight', 'followUp', 'theme'];
-const ROLES = ['parent', 'sibling', 'friend', 'rival', 'crush', 'partner', 'spouse', 'ex', 'child'];
-const scheduled = new Set(['butterflies']);
+const OUT = ['text', ...OL.STATS, 'money', 'flags', 'into', 'meet', 'bond', 'becomes', 'later', 'moment', 'cause', ...Object.keys(OL.effects)];
+const EVENT = ['id', 'age', 'text', 'choices', 'when', 'cast', 'repeat', 'weight', 'followUp', 'theme', 'pool', 'where'];
+const ROLES = ['parent', 'sibling', 'friend', 'rival', 'crush', 'partner', 'spouse', 'ex', 'child', 'pet'];
+const scheduled = new Set(['butterflies', 'debt-letter', 'marriage-crisis']);
 const checkText = (id, t) => {
   assert(typeof t === 'string' && t.length > 5, `${id}: missing text`);
-  for (const [, k] of t.matchAll(/\{(\w+)\}/g)) assert(['name', 'last', 'country', 'age', 'who', 'role', 'Role'].includes(k), `${id}: unknown {${k}}`);
+  for (const [, k] of t.matchAll(/\{(\w+)\}/g)) assert(['name', 'last', 'country', 'age', 'who', 'role', 'Role', 'job', 'boss', 'crime', 'course'].includes(k), `${id}: unknown {${k}}`);
 };
 for (const e of OL.events.values()) {
   for (const k in e) assert(EVENT.includes(k), `${e.id}: unknown field ${k}`);
@@ -39,13 +39,13 @@ for (const e of OL.events.values()) {
       if (/\{who\}/.test(o.text + (o.moment || ''))) assert(e.cast || o.meet || e.followUp, `${e.id}: {who} is nobody`);
       if (o.bond || o.becomes) assert(e.cast || o.meet, `${e.id}: bond or becomes needs a cast`);
       for (const r of [o.meet, o.becomes].filter(Boolean)) assert(ROLES.includes(r), `${e.id}: unknown role ${r}`);
-      if (o.meet === 'partner') assert(e.age[0] >= 18, `${e.id}: partners are for adults`);
+      if (o.meet === 'partner') assert(e.pool === 'date' || e.age[0] >= 18, `${e.id}: partners are for adults`);
       if (o.meet === 'crush') assert(e.age[0] >= 13 && e.age[1] <= 17, `${e.id}: crushes are for teens`);
       if (o.later) { const f = OL.events.get(o.later.id); assert(f && f.followUp, `${e.id}: later points at a missing follow-up`); scheduled.add(o.later.id); }
     }
   }
 }
-for (const e of OL.events.values()) assert(!e.followUp || scheduled.has(e.id), `${e.id}: nothing leads to this follow-up`);
+for (const e of OL.events.values()) assert(!e.followUp || ['interview', 'date', 'court'].includes(e.pool) || scheduled.has(e.id), `${e.id}: nothing leads to this follow-up`);
 
 // ---------- lives ----------
 const seen = new Set();
@@ -54,7 +54,10 @@ const scores = [];
 let generations = 0, eventYears = 0, years = 0;
 function check(life, where) {
   for (const s of OL.STATS) assert(Number.isInteger(life.stats[s]) && life.stats[s] >= 0 && life.stats[s] <= 100, `${where}: ${s} is ${life.stats[s]}`);
-  assert(Number.isInteger(life.money) && life.money >= 0, `${where}: money is ${life.money}`);
+  for (const k of ['money', 'debt', 'pension']) assert(Number.isInteger(life[k]) && life[k] >= 0, `${where}: ${k} is ${life[k]}`);
+  assert(Number.isInteger(OL.netWorth(life)), `${where}: net worth is ${OL.netWorth(life)}`);
+  if (life.age < 18) assert(!life.prison && !life.debt, `${where}: a child is in prison or debt`);
+  if (life.prison) assert(!life.job && !life.school && life.prison.served < life.prison.years, `${where}: prison state is wrong`);
   for (const p of life.people) {
     if (p.alive && ['partner', 'spouse'].includes(p.role)) assert(p.age >= 18 && life.age >= 18, `${where}: a partner is under 18`);
     if (p.alive && p.role === 'crush') assert.equal(p.age, life.age, `${where}: a crush is a different age`);
@@ -62,13 +65,41 @@ function check(life, where) {
   // Every state must survive a save and load unchanged.
   assert.deepStrictEqual(JSON.parse(JSON.stringify(OL.repair(JSON.parse(JSON.stringify(life))))), JSON.parse(JSON.stringify(life)), `${where}: changed by save and load`);
 }
+// Uses the menus the way a restless player would. Some lives never open them at all.
+const acted = new Set();
+const offered = new Set();
+function act(life) {
+  for (let n = life.id % 4; n > 0 && life.alive && !life.queue.length; n--) {
+    const all = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(i => ({ ...i, tab }))));
+    assert.equal(new Set(all.map(i => i.id)).size, all.length, 'two menu items share an id');
+    const kind = i => i.id.replace(/-\d+$/, '');
+    all.forEach(i => offered.add(kind(i)));
+    const open = all.filter(i => !i.locked);
+    if (!open.length) return;
+    // Prefer something no life has tried yet, so rare choices get tested too.
+    const fresh = open.filter(i => !acted.has(kind(i)));
+    const it = OL.pick(fresh.length ? fresh : open);
+    const before = life.log.at(-1).lines.length;
+    assert(OL.act(life, it.tab, it.id), `${it.id}: refused`);
+    if (it.once) assert.equal(OL.menu(life, it.tab).flatMap(g => g.items).some(i => i.id === it.id && !i.locked), false, `${it.id} can be repeated`);
+    acted.add(kind(it));
+    assert(life.queue.length || life.log.at(-1).lines.length > before, `${it.id} showed nothing`);
+    const last = life.log.at(-1).lines.at(-1);
+    assert(!/[{}]|undefined|NaN/.test(`${last.t} ${last.c} ${last.r}`.replace(/^undefined /, '').replace(/ undefined/g, '')), `${it.id}: broken text`);
+    if (years % 7 === 0) check(life, it.id);
+  }
+}
+let lifeCount = 0;
+const styles = [0, 1, 2, 3].map(() => ({ net: [], age: [] }));
 function live(life) {
+  Object.defineProperty(life, 'id', { value: lifeCount++, enumerable: false });
   for (let turns = 0; life.alive; turns++) {
     assert(turns < 130, 'a life never ended');
     assert(OL.nextYear(life), 'Next Year did nothing');
     years++;
     if (life.queue.length) eventYears++;
     if (years % 7 === 0) check(life, `age ${life.age}`);
+    act(life);
     while (life.queue.length) {
       const id = life.queue[0].id;
       assert.equal(OL.nextYear(life), false, 'a year passed with an event unanswered');
@@ -93,6 +124,14 @@ for (let i = 0; i < 40; i++) {
   life.stats.health = 100;
   live(life);
 }
+// Top earners are rare too, and some things only they can buy.
+for (let i = 0; i < 24; i++) {
+  const life = OL.newLife(OL.randomSetup());
+  Object.assign(life, { age: 40, into: 'any', finalGrade: 95, degrees: ['medicine'], money: 4000000,
+    job: { id: 'doctor', level: 3, perf: 90, years: 1, raise: 80, boss: 'Sam' } });
+  life.flags.license = true;
+  live(life);
+}
 const LIVES = Number(process.argv[2] || 1000);
 for (let i = 0; i < LIVES; i++) {
   const setup = OL.randomSetup();
@@ -100,6 +139,8 @@ for (let i = 0; i < LIVES; i++) {
   if (i % 10 === 1) for (const s of OL.STATS) setup.stats[s] = 100;
   let life = OL.newLife(setup);
   live(life);
+  styles[life.id % 4].net.push(OL.netWorth(life));
+  styles[life.id % 4].age.push(life.age);
   ages.push(life.age);
   scores.push(OL.summary(life).score);
   for (let g = 0; g < 4 && OL.heirs(life).length; g++) {
@@ -109,12 +150,21 @@ for (let i = 0; i < LIVES; i++) {
     live(life);
   }
 }
+const untried = [...offered].filter(id => !acted.has(id));
+assert.deepStrictEqual(untried, [], 'actions that never worked');
 const unseen = [...OL.events.keys()].filter(id => !seen.has(id));
 assert.deepStrictEqual(unseen, [], 'events that never happened');
 
 // ---------- damaged and hostile saves ----------
 for (const bad of [null, 5, 'x', [], {}, { v: 1 }, { v: 2, stats: {}, age: 3 }, { v: 1, stats: {}, age: 3, country: '__proto__', family: 'x' }]) assert.equal(OL.repair(bad), null);
 const base = JSON.parse(JSON.stringify(OL.newLife(OL.randomSetup())));
+// A save from Step 1 has none of the newer fields.
+const step1 = { ...base, age: 30, name: 'Old' };
+for (const k of ['school', 'finalGrade', 'degrees', 'job', 'pension', 'applying', 'debt', 'invest', 'houses', 'cars', 'ills', 'hobbies', 'prison', 'charge', 'wanted', 'did']) delete step1[k];
+const moved = OL.repair(step1);
+check(moved, 'Step 1 save');
+assert(moved.finalGrade >= 30 && moved.name === 'Old');
+live(moved);
 const hurt = OL.repair({ ...base, stats: { health: 9999, karma: -5, smarts: 'x' }, money: 'lots', age: 40, queue: [{ id: 'nope' }, null, { id: 'teen-dance', who: 999 }], people: 'x', log: 7, rings: null });
 check(hurt, 'repaired');
 live(hurt);
@@ -124,4 +174,6 @@ scores.sort((a, b) => a - b);
 const at = (list, q) => list[Math.floor(list.length * q)];
 console.log(`${OL.events.size} events, all reached. ${LIVES} lives + ${generations} heirs, ${years} years, no stuck lives.`);
 console.log(`Age at death: 10% ${at(ages, .1)}, median ${at(ages, .5)}, 90% ${at(ages, .9)}, oldest ${ages.at(-1)}. Score: median ${at(scores, .5)}, best ${scores.at(-1)}.`);
+console.log(`${acted.size} kinds of action, all used.`);
+styles.forEach((s, i) => { s.net.sort((a, b) => a - b); s.age.sort((a, b) => a - b); console.log(`  ${i} actions a year: median age ${at(s.age, .5)}, net worth 10% ${OL.cash(at(s.net, .1))}, median ${OL.cash(at(s.net, .5))}, 90% ${OL.cash(at(s.net, .9))}`); });
 console.log(`Years with an event: ${Math.round(eventYears / years * 100)}%.`);
