@@ -259,7 +259,7 @@
 
   function yearPeople(life) {
     for (const p of OL.living(life)) {
-      if (p.role === 'pet' || p.role === 'rival') continue;
+      if (['pet', 'rival', 'nemesis'].includes(p.role)) continue;
       p.bond = clamp(p.bond - int(0, 3), p.role === 'parent' || p.role === 'child' ? 15 : 0);
       if (p.role === 'friend' && p.bond < 10) {
         p.role = 'old friend';
@@ -299,6 +299,7 @@
     yearPeople(life);
     yearCrime(life);
     yearHealth(life);
+    if (life.alive) OL.yearPower(life);
   };
 
   // For js/careers.js.
@@ -453,6 +454,12 @@
         : { text: 'You leave a message. It is four minutes long and includes a dog barking.', bond: 2 }));
       return list;
     }
+    if (p.role === 'nemesis') {
+      list.push(it('truce', 'Meet without masks', () => chance(20 + life.stats.karma * 0.3 + p.bond * 0.2)
+        ? { text: 'You share a bench and a bag of chips. {who} turns out to hate the capes too. You are on the same side now.', becomes: 'ally', bond: 40, karma: 4, happiness: 8, moment: 'Turned {who} from enemy to ally.' }
+        : { text: '{who} arrives in a mask, over another mask. It is a start.', bond: 8 }));
+      return list;
+    }
     if (p.role === 'rival') {
       list.push(it('truce', 'Offer a truce', () => chance(15 + life.stats.karma * 0.5)
         ? { text: '{who} looks at your hand, then shakes it. "This is less fun," says {who}, smiling.', becomes: 'friend', bond: 40, karma: 5, happiness: 6 }
@@ -512,9 +519,10 @@
       }
       groups.push({ id: 'meet', title: 'Meet someone new', items });
     }
-    const order = ['spouse', 'partner', 'child', 'parent', 'sibling', 'crush', 'friend', 'rival', 'pet', 'old friend', 'ex'];
+    const order = ['spouse', 'partner', 'child', 'parent', 'sibling', 'crush', 'ally', 'friend', 'nemesis', 'rival', 'pet', 'old friend', 'ex'];
     for (const p of OL.living(life).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role))) {
-      groups.push({ id: `person-${p.id}`, title: p.name, note: `${cap(OL.roleLabel(p))}, ${p.age}`, bond: p.bond, fold: true, items: personItems(life, p) });
+      groups.push({ id: `person-${p.id}`, title: p.name, note: `${cap(OL.roleLabel(p))}, ${p.age}`, bond: p.bond, fold: true,
+        intro: (OL.supers.find(s => s.name === p.name) || {}).about, items: personItems(life, p) });
     }
     return groups;
   }
@@ -653,8 +661,8 @@
     return groups;
   }
 
-  const MENUS = { work: workMenu, people: peopleMenu, money: moneyMenu, activities: activityMenu };
-  OL.tabs = life => [['work', life.prison ? 'Prison' : life.school ? (life.school.at === 'college' ? 'College' : 'School') : 'Work'], ['people', 'People'], ['money', 'Money'], ['activities', 'Activities']];
+  const MENUS = { work: workMenu, people: peopleMenu, money: moneyMenu, activities: activityMenu, powers: life => OL.powerMenu(life) };
+  OL.tabs = life => [['work', life.prison ? 'Prison' : life.school ? (life.school.at === 'college' ? 'College' : 'School') : 'Work'], ['people', 'People'], ['money', 'Money'], ['activities', 'Activities'], ...(life.power ? [['powers', 'Powers']] : [])];
   OL.menu = (life, tab) => tab === 'work' && life.age < 5
     ? [{ id: 'none', title: 'Work', intro: 'You are not in work or education. You are a baby.', items: [] }]
     : MENUS[tab](life);

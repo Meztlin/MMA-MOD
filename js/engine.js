@@ -55,6 +55,7 @@
   }
 
   function meet(life, role) {
+    if (role === 'ally' || role === 'nemesis') return OL.meetSuper(life, role);
     if (role === 'child') return addPerson(life, role, { age: 0, bond: 80 });
     if (role === 'crush') return addPerson(life, role, { gender: romanceGender(life) });
     if (role === 'partner') {
@@ -84,6 +85,7 @@
     school: null, finalGrade: 0, degrees: [], job: null, pension: 0, applying: '',
     debt: 0, invest: {}, houses: [], cars: [], ills: [], hobbies: {},
     prison: null, charge: null, wanted: 0, did: {}, career: null,
+    powers: 'random', fate: null, power: null, past: null,
   });
 
   OL.newLife = setup => {
@@ -92,6 +94,8 @@
       stats: Object.fromEntries(OL.STATS.map(s => [s, clamp(Math.round(setup.stats[s]))])),
     });
     life.genes = { ...life.stats };
+    life.powers = setup.powers || 'random';
+    OL.setFate(life);
     const fam = OL.families[life.family];
     const mixed = chance(92);
     for (let i = 0; i < setup.parents; i++) {
@@ -122,7 +126,7 @@
     const role = who ? OL.roleLabel(who) : 'someone';
     const words = {
       name: life.name, last: life.last, country: life.country, age: life.age,
-      who: who ? who.name : 'someone', role, Role: cap(role), ...OL.words(life),
+      who: who ? who.name : 'someone', role, Role: cap(role), ...OL.words(life), ...OL.powerWords(life),
     };
     return text.replace(/\{(\w+)\}/g, (all, key) => key in words ? words[key] : all);
   };
@@ -213,7 +217,7 @@
   }
 
   function castFor(life, e) {
-    return e.cast ? OL.living(life, ...roles(e.cast)) : [];
+    return e.cast ? OL.living(life, ...roles(e.cast)).filter(p => !e.castWhen || e.castWhen(p, life)) : [];
   }
 
   OL.canHappen = (life, e) => {
@@ -248,6 +252,7 @@
 
   OL.nextYear = life => {
     if (!life.alive || life.queue.length) return false;
+    OL.remember(life);
     life.age++;
     life.did = {};
     life.applying = '';
@@ -284,6 +289,7 @@
     const e = OL.events.get(q.id);
     return {
       text: OL.fill(life, e.text, q.who),
+      comic: ['powers', 'hero', 'villain', 'hidden'].includes(e.theme),
       choices: e.choices.map(c => ({ label: OL.fill(life, c.pick, q.who), cost: c.cost || 0, locked: (c.cost || 0) > life.money })),
     };
   };
@@ -295,7 +301,7 @@
     const choice = OL.events.get(id).choices[index];
     let out = choice;
     if (choice.win) {
-      const odds = (choice.check ? 10 + life.stats[choice.check] * 0.8 : choice.chance) + OL.edge(life, OL.events.get(id));
+      const odds = (choice.check === 'power' ? OL.powerOdds(life) : choice.check ? 10 + life.stats[choice.check] * 0.8 : choice.chance) + OL.edge(life, OL.events.get(id));
       out = chance(odds) ? choice.win : choice.lose;
     }
     const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (choice.cost || 0) }, who);
@@ -344,7 +350,9 @@
       ['Children', Math.min(5, kids) * 25],
       ['Big moments', life.moments.length * 15],
     ];
-    return { parts, score: parts.reduce((sum, p) => sum + p[1], 0), title: OL.titles.find(t => t.when(life, happy, kids)).name };
+    if (life.power) parts.push(['Superpower', life.power.level * 10 + life.power.rep * 2]);
+    const ending = OL.ending(life);
+    return { parts, score: parts.reduce((sum, p) => sum + p[1], 0), title: ending ? ending.title : OL.titles.find(t => t.when(life, happy, kids)).name, ending: ending && ending.text };
   };
 
   OL.heirs = life => life.alive ? [] : OL.living(life, 'child');
@@ -372,6 +380,8 @@
     startYear(next);
     OL.settle(next);
     OL.inheritCareer(life, next);
+    next.powers = life.powers;
+    OL.setFate(next, life);
     note(next, `You are ${next.name}, ${next.age}. ${life.name} is gone, and the story is yours now.`);
     if (next.money) note(next, `You inherit $${next.money.toLocaleString('en-US')} and a drawer of mystery keys.`);
     if (next.age < 18 && !OL.has(next, 'parent')) note(next, 'A great-aunt with eleven clocks takes you in. It is loud on the hour, but it is home.');
@@ -426,6 +436,7 @@
         ...(l.fx && { fx: numbers(l.fx) }),
       })),
     }));
+    OL.repairPowers(life, raw, { obj, whole, str });
     OL.repairSystems(life, raw, { obj, list, num, whole, numbers, str });
     if (!life.log.length) startYear(life);
     life.ancestors = list(raw.ancestors).map(a => ({ name: str(a.name, 50), age: num(a.age), score: num(a.score), title: str(a.title, 60) }));

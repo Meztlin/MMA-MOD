@@ -1,11 +1,11 @@
 // Network first, so updates always arrive as a matching set. Falls back to the saved copy when offline or slow.
 const CACHE = 'origin-life';
 const FILES = [
-  './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'fonts/gabarito.woff2',
-  'js/engine.js', 'js/systems.js', 'js/careers.js', 'js/store.js', 'js/ui.js', 'data/world.js', 'data/work.js', 'data/lifestyle.js', 'data/careers.js',
+  './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'fonts/gabarito.woff2', 'fonts/bangers.woff2',
+  'js/engine.js', 'js/systems.js', 'js/careers.js', 'js/powers.js', 'js/store.js', 'js/ui.js', 'data/world.js', 'data/work.js', 'data/lifestyle.js', 'data/careers.js', 'data/powers.js',
   'data/events/baby.js', 'data/events/childhood.js', 'data/events/teen.js',
   'data/events/adult.js', 'data/events/family.js', 'data/events/senior.js',
-  'data/events/school.js', 'data/events/work.js', 'data/events/living.js', 'data/events/prison.js', 'data/events/pools.js', 'data/events/careers.js',
+  'data/events/school.js', 'data/events/work.js', 'data/events/living.js', 'data/events/prison.js', 'data/events/pools.js', 'data/events/careers.js', 'data/events/powers.js', 'data/events/paths.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', e => {

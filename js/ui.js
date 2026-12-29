@@ -65,6 +65,8 @@
     app.replaceChildren(...real(kids));
   }
 
+  // The comic-book look is on whenever the life on screen has a power.
+  const comic = on => document.documentElement.toggleAttribute('data-comic', !!on);
   const save = () => { saveFailed = !store.save(slot, life); };
 
   // ---------- light and dark ----------
@@ -85,6 +87,7 @@
   // ---------- saves ----------
   function showHome(message) {
     life = null;
+    comic(false);
     store.setSettings({ slot: 0 });
     document.documentElement.dataset.stage = 'baby';
     screen('home',
@@ -162,6 +165,8 @@
 
   // ---------- creating a life ----------
   function showCreate(n, setup = OL.randomSetup()) {
+    comic(false);
+    setup.powers = store.settings().powers || 'random';
     document.documentElement.dataset.stage = 'baby';
     const options = (map) => Object.entries(map);
     const select = (id, label, choices, then) => h('div', { class: 'field' }, h('label', { for: id }, label),
@@ -185,6 +190,7 @@
           text('name', 'First name'), text('last', 'Last name'),
           select('country', 'Country', names, newName), select('gender', 'Gender', options(OL.GENDERS), newName),
           select('parents', 'Parents', [[2, 'Two'], [1, 'One']]), select('siblings', 'Older siblings', [[0, 'None'], [1, 'One'], [2, 'Two'], [3, 'Three']])),
+        select('powers', 'Superpowers', [['never', 'Never'], ['random', 'Random (a small chance)'], ['always', 'Always']], () => store.setSettings({ powers: setup.powers })),
         select('family', 'Family', Object.keys(OL.families).map(f => [f, f])),
         h('h2', {}, 'Starting stats'),
         OL.STATS.map(s => {
@@ -225,7 +231,7 @@
 
   function fxChips(fx) {
     return h('p', { class: 'fx' }, Object.entries(fx || {}).map(([s, n]) =>
-      h('span', { class: (['parole', 'heat'].includes(s) ? n < 0 : n > 0) ? 'up' : 'down' }, ['money', 'value'].includes(s) ? `${s === 'value' ? 'Company ' : ''}${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${{ heat: 'Police attention', parole: 'Sentence' }[s] || cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
+      h('span', { class: (['parole', 'heat'].includes(s) ? n < 0 : n > 0) ? 'up' : 'down' }, ['money', 'value'].includes(s) ? `${s === 'value' ? 'Company ' : ''}${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${{ heat: 'Police attention', parole: 'Sentence', secret: 'Secret identity', rep: 'Reputation', training: 'Power level' }[s] || cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
   }
 
   function logLine(l) {
@@ -238,11 +244,12 @@
     if (!life.alive) return showEnd();
     const now = OL.pending(life);
     const s = stage(life.age);
+    comic(life.power);
     document.documentElement.dataset.stage = s;
     const log = h('main', { class: 'log', 'aria-label': 'Life log' }, life.log.map(y =>
       h('section', { 'data-stage': stage(y.age) }, h('h2', {}, y.age === 0 ? 'Born' : `Age ${y.age}`,
         y.net ? h('small', { class: y.net > 0 ? 'up' : 'down' }, `${y.net > 0 ? '+' : '−'}${cash(Math.abs(y.net))}`) : null), y.lines.map(logLine))));
-    const card = now && h('div', { class: 'card', 'aria-live': 'polite' }, h('p', {}, now.text));
+    const card = now && h('div', { class: 'card', 'aria-live': 'polite' }, now.comic && life.power && h('b', { class: 'burst', 'aria-hidden': 'true' }, OL.powers[life.power.id].sound), h('p', {}, now.text));
     if (card) log.lastElementChild.append(card);
 
     screen('game',
@@ -253,14 +260,19 @@
           h('strong', { class: 'money' }, cash(life.money), life.debt > 0 && h('small', {}, `Owes ${cash(life.debt)}`))),
         h('dl', { class: 'stats' }, OL.STATS.map(k => h('div', { class: `stat ${k}` },
           h('dt', {}, cap(k)), h('dd', {}, life.stats[k]),
-          h('i', { style: `--v:${life.stats[k]}%`, 'aria-hidden': 'true' }))))),
+          h('i', { style: `--v:${life.stats[k]}%`, 'aria-hidden': 'true' })))),
+        life.power && h('div', { class: 'powerbar' },
+          h('strong', {}, life.power.alias || OL.powers[life.power.id].name), h('span', {}, `Level ${life.power.level}`),
+          h('span', {}, life.power.exposed ? 'Identity exposed' : `Secret identity ${life.power.secret}`),
+          h('i', { style: `--v:${life.power.exposed ? 0 : life.power.secret}%`, 'aria-hidden': 'true' }))),
       saveFailed && h('p', { class: 'notice', role: 'alert' }, 'This year could not be saved. Your device may be full or blocking storage.'),
       log,
       h('footer', { class: 'dock' }, now
         ? now.choices.map((c, i) => btn([c.label, c.cost > 0 && h('small', {}, c.locked ? `Costs ${cash(c.cost)}, you can't afford it` : `Costs ${cash(c.cost)}`)],
           guarded(() => OL.choose(life, i)), 'choice', { disabled: c.locked }))
-        : [btn('Next Year', guarded(() => OL.nextYear(life)), 'main huge', { id: 'next' }),
-          h('nav', { class: 'row' }, OL.tabs(life).map(([tab, name]) => btn(name, () => openMenu(tab, name), 'tab')))]));
+        : [h('div', { class: 'row' }, btn('Next Year', guarded(() => OL.nextYear(life)), 'main huge', { id: 'next' }),
+            life.power && btn('Powers', () => openMenu('powers', 'Powers'), 'power')),
+          h('nav', { class: 'row' }, OL.tabs(life).filter(([tab]) => tab !== 'powers').map(([tab, name]) => btn(name, () => openMenu(tab, name), 'tab')))]));
     // Show the newest lines. A long question starts at its first line instead.
     log.scrollTop = card ? card.offsetTop - 8 : log.scrollHeight;
   }
@@ -318,7 +330,8 @@
   }
 
   function showEnd() {
-    const { parts, score, title } = OL.summary(life);
+    const { parts, score, title, ending } = OL.summary(life);
+    comic(life.power);
     const heirs = OL.heirs(life);
     document.documentElement.dataset.stage = stage(life.age);
     screen('end',
@@ -327,9 +340,11 @@
         h('p', {}, `${life.name} ${life.last}, 0 to ${life.age}`),
         h('h1', {}, title),
         h('p', {}, `Died at ${life.age}, ${life.cause}.`),
+        ending && h('p', { class: 'ending' }, ending),
         h('p', { class: 'score' }, `Score ${score}`)),
       saveFailed && h('p', { class: 'notice', role: 'alert' }, 'This could not be saved. Your device may be full or blocking storage.'),
       h('footer', { class: 'dock' },
+        !OL.rewindWait(life) && btn(['Rewind one year', h('small', {}, 'Not today')], guarded(() => OL.rewind(life)), 'main'),
         heirs.map(c => btn([`Continue as ${c.name}`, h('small', {}, `Your ${OL.roleLabel(c)}, age ${c.age}`)], guarded(() => {
           life = OL.continueAs(life, c.id);
         }), 'main')),

@@ -46,8 +46,10 @@ const server = http.createServer((req, res) => {
   await page.fill('#name', '<b>Zed</b>');
   await page.selectOption('#parents', '1');
   await page.locator('#smarts').fill('77');
+  await page.selectOption('#powers', 'never');
   await page.getByRole('button', { name: 'Be born' }).click();
   assert.equal(await page.locator('.who b').count(), 0);
+  assert.equal(JSON.parse(await saved(1)).powers, 'never');
   const born = JSON.parse(await saved(1));
   assert.deepEqual([born.name, born.country, born.stats.smarts, born.people.filter(p => p.role === 'parent').length], ['<b>Zed</b>', 'Japan', 77, 1]);
 
@@ -207,9 +209,59 @@ const server = http.createServer((req, res) => {
     await fits(`${id} result`);
     if (id === 'crime') await shot('c-result');
   }
+  // Superpowers: the comic look, every power's page, an event, and time rewind before and after death.
+  const power = more => ({ id: 'flight', origin: 'lab', kind: '', level: 6, xp: 40, path: 'hero', alias: 'Kestrel Nine', secret: 70, exposed: false, rep: 62, ready: 0, ...more });
+  const nemesis = { id: 900, role: 'nemesis', name: 'Professor Damp', gender: 'm', age: 45, alive: true, bond: 20 };
+  const people = [...JSON.parse(await saved(2)).people, nemesis];
+  await edit({ career: null, fate: null, power: null, queue: [], did: {} });
+  await reload();
+  assert.equal(await page.locator('html[data-comic]').count(), 0, 'comic look without a power');
+  for (const p of [{}, { id: 'elements', kind: 'fire', path: 'villain', alias: 'Kettle Storm' }, { id: 'mind', path: 'hidden', alias: '' }, { id: 'rewind', exposed: true, secret: 0 }]) {
+    await edit({ power: power(p), people, queue: [], did: {} });
+    await reload();
+    assert.equal(await page.locator('html[data-comic]').count(), 1);
+    await fits('power life');
+    await click('.power');
+    await fits('power menu');
+    await shot(`p-${p.id || 'flight'}`);
+    await page.getByRole('button', { name: 'Use it in everyday life' }).click();
+    await fits('power uses');
+    await page.locator('.item:not([disabled])').first().click();
+    await fits('power result');
+  }
+  for (const [id, mode] of [['choose-path', 'light'], ['hero-trap', 'dark']]) {
+    await edit({ power: power(), people, queue: [{ id, who: id === 'hero-trap' ? 900 : undefined }] });
+    await page.evaluate(m => localStorage.setItem('origin-life-settings', JSON.stringify({ slot: 2, mode: m })), mode);
+    await reload();
+    assert.equal(await page.locator('.burst').innerText(), 'FWOOOSH!');
+    await fits(id);
+    await shot(`p-event-${mode}`);
+  }
+  await page.evaluate(() => localStorage.setItem('origin-life-settings', JSON.stringify({ slot: 2, mode: 'light' })));
+  await edit({ power: power({ id: 'rewind', path: 'hidden' }), queue: [], did: {}, later: [] });
+  await reload();
+  const before = JSON.parse(await saved(2));
+  await click('#next');
+  await edit({ queue: [] });
+  await reload();
+  await click('.power');
+  await page.getByRole('button', { name: 'Undo the last year' }).click();
+  await page.locator('[data-armed]').click();
+  const after = JSON.parse(await saved(2));
+  assert.deepEqual([after.age, after.money, after.stats, after.power.ready], [before.age, before.money, before.stats, before.age + 11]);
+  await click('.power');
+  assert.equal(await page.getByRole('button', { name: 'Undo the last year' }).isDisabled(), true);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await edit({ alive: false, cause: 'mid-sneeze', power: power({ id: 'rewind' }), past: JSON.stringify({ ...after, power: power({ id: 'rewind' }) }) });
+  await reload();
+  await fits('hero ending');
+  await shot('p-end');
+  await click('.main:has-text("Rewind one year")');
+  assert.equal(JSON.parse(await saved(2)).alive, true, 'rewind did not undo death');
+
   await page.evaluate(() => {
     const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
-    Object.assign(life, { job: null, career: null, prison: { years: 5, served: 1 }, did: {} });
+    Object.assign(life, { power: null, past: null, job: null, career: null, prison: { years: 5, served: 1 }, did: {} });
     localStorage.setItem('origin-life-slot-2', JSON.stringify(life));
   });
   await reload();
