@@ -1,4 +1,4 @@
-// What makes actions matter: limited time, habits that turn into traits, people who remember, dreams, and children shaped by you.
+// What makes actions matter: habits that turn into traits, people who remember, dreams, and children shaped by you.
 (() => {
   const { clamp, chance, note } = OL.kit;
   const { pick } = OL;
@@ -6,36 +6,29 @@
   OL.hasTrait = has;
   OL.onNews = () => {}; // the screen shows these as banners: (kind, title, text)
 
-  // ---------- time ----------
-  // Paperwork, shopping and big decisions are free. Everything else takes a share of the year.
-  const FREE = /^(apply|enrol|borrow|repay|bankrupt|quarter|all|sell|sellhouse|sellcar|buyhouse|mortgage|buycar|career|pet|propose|treat|ask-promotion|quit|retire|divorce|breakup|dropout|power-(path|rewind|mask)|business-(put|sell))(-|$)/;
-  OL.timeCost = id => FREE.test(id) ? 0 : 1;
-  OL.freeTime = life => {
-    if (life.prison) return 3;
-    if (life.age < 5) return 2;
-    if (life.age < 18) return 4;
-    const busy = life.job || life.career || life.school;
-    const babies = OL.living(life, 'child').some(c => c.age < 4);
-    return 5 + !busy + has(life, 'workhorse') - babies;
-  };
-  OL.timeLeft = life => Math.max(0, OL.freeTime(life) - life.spent);
-
   // ---------- habits and traits ----------
   const deed = (life, habit, n = 1) => { life.deeds[habit] = (life.deeds[habit] || 0) + n; };
+  // A habit grows at most twice a year. You can do everything, but becoming someone takes time.
+  const practise = (life, habit) => {
+    const key = `habit-${habit}`;
+    if (life.did[key + 2]) return;
+    life.did[key + (life.did[key + 1] ? 2 : 1)] = true;
+    deed(life, habit);
+  };
   OL.deedFor = (life, id) => {
     const habit = OL.habits.find(([re]) => re.test(id));
-    if (habit) deed(life, habit[1]);
+    if (habit) practise(life, habit[1]);
     if (/^trip-/.test(id)) deed(life, 'trips');
     life.deeds[id.replace(/-\d+$/, '')] = (life.deeds[id.replace(/-\d+$/, '')] || 0) + 1;
   };
   // Choices in events build habits too.
   OL.deedForChoice = (life, choice, out) => {
-    if (out.karma >= 5) deed(life, 'kind');
-    if (out.karma <= -5) deed(life, 'cruel');
-    if (['fitness', 'power'].includes(choice.check)) deed(life, 'bold');
-    if (choice.check === 'smarts') deed(life, 'mind');
-    if (choice.check === 'looks') deed(life, 'charm');
-    if (out.bond >= 10) deed(life, 'love');
+    if (out.karma >= 5) practise(life, 'kind');
+    if (out.karma <= -5) practise(life, 'cruel');
+    if (['fitness', 'power'].includes(choice.check)) practise(life, 'bold');
+    if (choice.check === 'smarts') practise(life, 'mind');
+    if (choice.check === 'looks') practise(life, 'charm');
+    if (out.bond >= 10) practise(life, 'love');
   };
   // How far each habit is on its way to becoming a trait.
   OL.becoming = life => life.traits.length >= OL.MAX_TRAITS ? [] : Object.entries(OL.traits).filter(([id, t]) => !has(life, id) && !has(life, t.hates) && life.deeds[t.habit])
@@ -141,7 +134,6 @@
 
   // ---------- loading ----------
   OL.repairDepth = (life, raw, { obj, list, whole, numbers, str }) => {
-    life.spent = whole(raw.spent, 0, 20);
     life.deeds = numbers(raw.deeds);
     const known = (table, id) => typeof id === 'string' && Object.hasOwn(table, id);
     life.traits = [...new Set(Array.isArray(raw.traits) ? raw.traits : [])].filter(t => known(OL.traits, t)).slice(0, OL.MAX_TRAITS);

@@ -90,7 +90,6 @@ function check(life, where) {
     if (p.alive && ['partner', 'spouse'].includes(p.role)) assert(p.age >= 18 && life.age >= 18, `${where}: a partner is under 18`);
     if (p.alive && p.role === 'crush') assert.equal(p.age, life.age, `${where}: a crush is a different age`);
   }
-  assert(life.spent >= 0 && life.spent <= 9, `${where}: ${life.spent} spent of ${OL.freeTime(life)}`);
   assert(life.traits.length <= OL.MAX_TRAITS && !life.traits.some(t => life.traits.includes(OL.traits[t].hates)), `${where}: traits clash`);
   // Every state must survive a save and load unchanged.
   const plain = l => { const c = JSON.parse(JSON.stringify(l)); if (c.past) c.past = JSON.parse(c.past); return c; };
@@ -303,14 +302,14 @@ for (const id in PLANS) {
   assert(started && topped, `${id}: started ${started}, reached the top ${topped} of ${N}`);
   ambition.push(`${id} ${Math.round(started / N * 100)}%/${Math.round(topped / N * 100)}%`);
 }
-// People of habit: each spends every free moment on one kind of thing, and becomes known for it.
+// People of habit: each spends every year on one kind of thing, and becomes known for it.
 const earned = {};
 for (const [id, t] of Object.entries(OL.traits)) {
   const at = [];
   for (let i = 0; i < 12; i++) {
     const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers' });
     let when = 0;
-    const dream = { iron: 'strong', daredevil: 'trips', good: 'saint' }[id];
+    const dream = { bookworm: 'degree', iron: 'strong', daredevil: 'trips', good: 'saint' }[id];
     if (dream) OL.effects.goal(life, dream);
     while (life.alive) {
       OL.nextYear(life);
@@ -321,7 +320,7 @@ for (const [id, t] of Object.entries(OL.traits)) {
           OL.choose(life, OL.pick(open), null);
           continue;
         }
-        const next = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(x => ({ ...x, tab })))).find(x => !x.locked && (!life.job && !life.career && life.age >= 18 && x.id.startsWith('apply-') || !x.sure && x.time && (OL.habits.find(([re]) => re.test(x.id)) || [])[1] === t.habit));
+        const next = OL.tabs(life).flatMap(([tab]) => OL.menu(life, tab).flatMap(g => g.items.map(x => ({ ...x, tab })))).find(x => !x.locked && (!life.job && !life.career && life.age >= 18 && x.id.startsWith(id === 'bookworm' && !life.degrees.length ? 'enrol' : 'apply-') || !x.sure && x.once && (OL.habits.find(([re]) => re.test(x.id)) || [])[1] === t.habit));
         if (!next) break;
         OL.act(life, next.tab, next.id, null);
         acted.add(kind(next));
@@ -343,7 +342,7 @@ assert.deepStrictEqual(GAMES.filter(g => !played.has(g)), [], 'minigames nothing
 for (const m of moves) if (m.startsWith('test ')) moves.delete(m); // a made-up sport from the tests above
 assert.equal(moves.size, Object.keys(OL.sports).length * Object.keys(OL.powers).length, 'a power move was never used');
 
-// A good player beats fate, a careless one does worse, and nobody can spend more time than the year has.
+// A good player beats fate, a careless one does worse.
 {
   const rate = result => { let n = 0; for (let i = 0; i < 400; i++) {
     const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers', powers: 'never' });
@@ -354,12 +353,10 @@ assert.equal(moves.size, Object.keys(OL.sports).length * Object.keys(OL.powers).
   } return n / 400; };
   const [good, fate, bad] = [rate({ score: 1 }), rate(null), rate({ score: 0.1 })];
   assert(good === 1 && bad === 0 && fate > 0.4 && fate < 0.6, `minigame odds: ${good} ${fate} ${bad}`);
+  // Everything on offer can be done in the same year.
   const life = OL.newLife({ ...OL.randomSetup(), family: 'Goat farmers' });
-  Object.assign(life, { age: 30, spent: 0 });
-  const free = OL.freeTime(life);
-  let done = 0;
-  for (const h in OL.hobbies) done += OL.act(life, 'activities', `hobby-${h}`);
-  assert.equal(done, free, 'the year has no limit');
+  life.age = 30;
+  for (const h in OL.hobbies) assert(OL.act(life, 'activities', `hobby-${h}`), `no room for ${h}`);
 }
 
 const untried = [...offered].filter(id => !acted.has(id));
@@ -390,7 +387,7 @@ for (const bad of [null, 5, 'x', [], {}, { v: 1 }, { v: 2, stats: {}, age: 3 }, 
 const base = JSON.parse(JSON.stringify(OL.newLife(OL.randomSetup())));
 // A save from Step 1 has none of the newer fields.
 const step1 = { ...base, age: 30, name: 'Old' };
-for (const k of ['school', 'finalGrade', 'degrees', 'job', 'pension', 'applying', 'debt', 'invest', 'houses', 'cars', 'ills', 'hobbies', 'prison', 'charge', 'wanted', 'did', 'career', 'powers', 'fate', 'power', 'past', 'look', 'spent', 'deeds', 'traits', 'goals', 'deal', 'match']) delete step1[k];
+for (const k of ['school', 'finalGrade', 'degrees', 'job', 'pension', 'applying', 'debt', 'invest', 'houses', 'cars', 'ills', 'hobbies', 'prison', 'charge', 'wanted', 'did', 'career', 'powers', 'fate', 'power', 'past', 'look', 'deeds', 'traits', 'goals', 'deal', 'match']) delete step1[k];
 const moved = OL.repair(step1);
 check(moved, 'Step 1 save');
 assert(moved.finalGrade >= 30 && moved.name === 'Old');

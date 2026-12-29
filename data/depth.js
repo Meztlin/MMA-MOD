@@ -18,17 +18,17 @@
 
   // at: how much of a habit earns the trait. check: the stat checks it helps, by 12. hates: the trait it rules out.
   OL.traits = {
-    bookworm: { name: 'Bookworm', habit: 'mind', at: 24, check: ['smarts'], text: 'Better odds on anything that needs Smarts.', gain: 'You finish a book, look up and it is Thursday. You are a bookworm now.' },
-    charmer: { name: 'Charmer', habit: 'charm', at: 18, check: ['looks', 'happiness'], text: 'Better odds on anything that needs Looks or good spirits.', gain: 'A stranger gives you their seat, their sandwich and their life story. You are a charmer now.' },
-    daredevil: { name: 'Daredevil', habit: 'bold', at: 20, check: ['fitness', 'power'], text: 'Better odds with Fitness and powers, but you bruise more.', gain: 'You notice that you have stopped asking "Is this safe?". You are a daredevil now.' },
-    workhorse: { name: 'Workhorse', habit: 'grind', at: 22, hates: 'spirit', text: 'One more thing done every year, but happiness settles lower.', gain: 'You finish early, look around and pick up someone else\'s work. You are a workhorse now.' },
-    spirit: { name: 'Free Spirit', habit: 'ease', at: 20, hates: 'workhorse', text: 'Your happiness settles higher.', gain: 'You realise you have not worn a watch for a year. You are a free spirit now.' },
-    iron: { name: 'Iron Body', habit: 'body', at: 26, text: 'Age and illness wear you down more slowly.', gain: 'You bump into a lamp post. The lamp post is sent for repairs. You have an iron body now.' },
-    artist: { name: 'Artist', habit: 'art', at: 24, text: 'You learn hobbies half as fast again.', gain: 'You see a cracked wall and stand in front of it for an hour. You are an artist now.' },
-    nester: { name: 'Homemaker', habit: 'home', at: 18, text: 'Living costs are 15% lower.', gain: 'Everybody ends up in your kitchen. You are a homemaker now.' },
-    heart: { name: 'Big Heart', habit: 'love', at: 32, text: 'The people you love never drift away by themselves.', gain: 'You own forty birthday cards, ready to go. You have a big heart now.' },
-    good: { name: 'Good Egg', habit: 'kind', at: 20, check: ['karma'], hates: 'ruthless', text: 'People believe you: better odds on Karma.', gain: 'A lost child, a lost dog and a lost tourist all come to you in one day. You are a good egg now.' },
-    ruthless: { name: 'Ruthless', habit: 'cruel', at: 16, hates: 'good', text: 'A quarter more money from your schemes and deals, but bonds fade faster.', gain: 'You win an argument with a door. The door apologises. You are ruthless now.' },
+    bookworm: { name: 'Bookworm', habit: 'mind', at: 28, check: ['smarts'], text: 'Better odds on anything that needs Smarts.', gain: 'You finish a book, look up and it is Thursday. You are a bookworm now.' },
+    charmer: { name: 'Charmer', habit: 'charm', at: 30, check: ['looks', 'happiness'], text: 'Better odds on anything that needs Looks or good spirits.', gain: 'A stranger gives you their seat, their sandwich and their life story. You are a charmer now.' },
+    daredevil: { name: 'Daredevil', habit: 'bold', at: 24, check: ['fitness', 'power'], text: 'Better odds with Fitness and powers, but you bruise more.', gain: 'You notice that you have stopped asking "Is this safe?". You are a daredevil now.' },
+    workhorse: { name: 'Workhorse', habit: 'grind', at: 24, hates: 'spirit', text: 'Working hard counts half as much again, but happiness settles lower.', gain: 'You finish early, look around and pick up someone else\'s work. You are a workhorse now.' },
+    spirit: { name: 'Free Spirit', habit: 'ease', at: 30, hates: 'workhorse', text: 'Your happiness settles higher.', gain: 'You realise you have not worn a watch for a year. You are a free spirit now.' },
+    iron: { name: 'Iron Body', habit: 'body', at: 40, text: 'Age and illness wear you down more slowly.', gain: 'You bump into a lamp post. The lamp post is sent for repairs. You have an iron body now.' },
+    artist: { name: 'Artist', habit: 'art', at: 36, text: 'You learn hobbies half as fast again.', gain: 'You see a cracked wall and stand in front of it for an hour. You are an artist now.' },
+    nester: { name: 'Homemaker', habit: 'home', at: 26, text: 'Living costs are 15% lower.', gain: 'Everybody ends up in your kitchen. You are a homemaker now.' },
+    heart: { name: 'Big Heart', habit: 'love', at: 44, text: 'The people you love never drift away by themselves.', gain: 'You own forty birthday cards, ready to go. You have a big heart now.' },
+    good: { name: 'Good Egg', habit: 'kind', at: 32, check: ['karma'], hates: 'ruthless', text: 'People believe you: better odds on Karma.', gain: 'A lost child, a lost dog and a lost tourist all come to you in one day. You are a good egg now.' },
+    ruthless: { name: 'Ruthless', habit: 'cruel', at: 18, hates: 'good', text: 'A quarter more money from your schemes and deals, but bonds fade faster.', gain: 'You win an argument with a door. The door apologises. You are ruthless now.' },
     fingers: { name: 'Light Fingers', habit: 'crook', at: 13, text: 'Better odds on every crime.', gain: 'You get home and find a watch in your pocket. You do not remember it. You have light fingers now.' },
   };
   OL.MAX_TRAITS = 5;

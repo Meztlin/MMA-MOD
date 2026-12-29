@@ -5,7 +5,8 @@
   const { clamp, chance, won, effort, cap, note, line, addPerson, addMoney, meet, checkHealth } = OL.kit;
   const { int, pick } = OL;
   const adult = life => life.age >= 18;
-  const cash = n => '$' + Math.round(n).toLocaleString('en-US');
+  const commas = new Intl.NumberFormat('en-US');
+  const cash = n => '$' + commas.format(Math.round(n));
   OL.cash = cash;
 
   // ---------- facts about a life ----------
@@ -309,8 +310,8 @@
   // ---------- menus ----------
   // An item is locked when `locked` holds a reason. `once` items can be done once a year. `sure` items ask twice.
   const item = (life, id, label, run, more = {}) => {
-    const it = { id, label, run, once: true, cost: 0, time: more.once === false ? 0 : OL.timeCost(id), play: OL.actionGames[id], note: more.cost ? cash(more.cost) : '', ...more };
-    it.locked = it.locked || (it.once && life.did[id] ? 'Done for this year' : it.time > OL.timeLeft(life) ? 'No time left this year' : it.cost > life.money ? `Costs ${cash(it.cost)}, you can't afford it` : '');
+    const it = { id, label, run, once: true, cost: 0, play: OL.actionGames[id], note: more.cost ? cash(more.cost) : '', ...more };
+    it.locked = it.locked || (it.once && life.did[id] ? 'Done for this year' : it.cost > life.money ? `Costs ${cash(it.cost)}, you can't afford it` : '');
     return it;
   };
 
@@ -358,7 +359,7 @@
         id: 'job', title: OL.jobTitle(life),
         facts: [['Take-home pay', `${cash(OL.pay(life))} a year`], ['Performance', life.job.perf], ['Boss', life.job.boss]],
         items: [
-          item(life, 'work-hard', 'Work hard', () => ({ text: pick(['You stay late. The lights go off. You keep typing, lit by ambition.', 'You answer an email so well that it is printed out.', 'You fix a problem nobody knew about, then make sure everyone knows about it.']), performance: 14, happiness: -4, health: -1 })),
+          item(life, 'work-hard', 'Work hard', () => ({ text: pick(['You stay late. The lights go off. You keep typing, lit by ambition.', 'You answer an email so well that it is printed out.', 'You fix a problem nobody knew about, then make sure everyone knows about it.']), performance: OL.hasTrait(life, 'workhorse') ? 21 : 14, happiness: -4, health: -1 })),
           item(life, 'coast', 'Take it easy', () => ({ text: pick(['You walk around holding a clipboard. It works all year.', 'You become an expert on the view from your window.']), performance: -12, happiness: 7, health: 2 })),
           item(life, 'flatter', `Flatter ${life.job.boss}`, () => chance(20 + life.stats.looks * 0.6)
             ? { text: '{boss} laughs, and tells you about their boat for an hour. You are in.', performance: 9, karma: -2 }

@@ -4,7 +4,6 @@ A funny life simulator for phones. One tap, one year. Plain HTML, CSS and JavaSc
 
 It has 282 events, ten minigames, seven special careers, eight superpowers, 20 life dreams, 12 personality traits and 30 trophies.
 
-- **Time:** each year has a few free moments, so you choose what matters.
 - **Traits:** what you do again and again becomes who you are, and changes your odds.
 - **Memory:** people remember what you did. Old choices come back as events.
 - **Sport:** matches are played moment by moment. Every power has its own move in every sport. Referees get suspicious, and the Open League allows powers.

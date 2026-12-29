@@ -214,7 +214,7 @@ const server = http.createServer((req, res) => {
     if (id === 'crime') await shot('c-result');
   }
   // A whole match with a power, refreshed half way: the scoreboard, a power move, a minigame and the referees.
-  await edit({ career: { id: 'athlete', kind: 'football', level: 2, standing: 70, years: 2 }, did: {}, spent: 0, queue: [],
+  await edit({ career: { id: 'athlete', kind: 'football', level: 2, standing: 70, years: 2 }, did: {}, queue: [],
     power: { id: 'strength', origin: 'lab', kind: '', level: 8, xp: 0, path: 'hidden', alias: '', secret: 100, exposed: false, rep: 0, ready: 0 } });
   await reload();
   await page.locator('.tab').first().click();

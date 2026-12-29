@@ -96,7 +96,7 @@
     debt: 0, invest: {}, houses: [], cars: [], ills: [], hobbies: {},
     prison: null, charge: null, wanted: 0, did: {}, career: null,
     powers: 'random', fate: null, power: null, past: null,
-    look: 0, spent: 0, deeds: {}, traits: [], goals: [], deal: [], match: null,
+    look: 0, deeds: {}, traits: [], goals: [], deal: [], match: null,
   });
 
   OL.newLife = setup => {
@@ -268,7 +268,6 @@
     OL.remember(life);
     life.age++;
     life.did = {};
-    life.spent = 0;
     life.applying = '';
     startYear(life);
     ageBody(life);
@@ -363,7 +362,6 @@
     const item = OL.menu(life, tab).flatMap(g => g.items).find(i => i.id === id);
     if (!item || item.locked) return false;
     if (item.once) life.did[id] = true;
-    life.spent += item.time;
     OL.deedFor(life, id);
     play = item.play ? result : null;
     judged = false;

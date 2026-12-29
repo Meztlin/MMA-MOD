@@ -360,8 +360,7 @@
       log,
       h('footer', { class: 'dock' }, now
         ? now.choices.map((c, i) => btn([c.label, choiceNote(c)], guarded(() => choose(i, c)), `choice${c.power ? ' super' : ''}`, { disabled: c.locked }))
-        : [h('p', { class: 'time' }, `Time this year: ${OL.timeLeft(life)} of ${OL.freeTime(life)} left`, h('span', { 'aria-hidden': 'true' }, Array.from({ length: Math.max(OL.freeTime(life), life.spent) }, (_, i) => h('i', { class: i < OL.timeLeft(life) ? 'on' : '' })))),
-          h('div', { class: 'row' }, btn('Next Year', guarded(() => { OL.nextYear(life); hear(-1); }), 'main huge', { id: 'next' }),
+        : [h('div', { class: 'row' }, btn('Next Year', guarded(() => { OL.nextYear(life); hear(-1); }), 'main huge', { id: 'next' }),
             life.power && btn('Powers', () => openMenu('powers', 'Powers'), 'power')),
           h('nav', { class: 'row' }, OL.tabs(life).filter(([tab]) => tab !== 'powers').map(([tab, name]) => btn([OL.icon(tab), h('span', {}, name)], () => openMenu(tab, name), 'tab')))]));
     // Show the newest lines. A long question starts at its first line instead.
@@ -399,7 +398,7 @@
       });
     };
     const items = g => g.items.map(i => i.sure && !i.locked ? sureBtn(i.label, `Tap again to ${i.label.toLowerCase()}`, () => go(i), 'item', i.note) : btn([i.label, itemNote(i)], () => go(i), 'item', { disabled: !!i.locked }));
-    const itemNote = i => { const bits = i.locked ? [i.locked] : [i.note, i.play && gamesOn() && 'Minigame', i.time === 0 && !i.sure && 'Takes no time'].filter(Boolean); return bits.length > 0 && h('small', {}, bits.join(' · ')); };
+    const itemNote = i => { const bits = i.locked ? [i.locked] : [i.note, i.play && gamesOn() && 'Minigame'].filter(Boolean); return bits.length > 0 && h('small', {}, bits.join(' · ')); };
     const mood = p => p.role === 'pet' ? '' : p.bond >= 80 ? 'Adores you' : p.bond >= 60 ? 'Is close to you' : p.bond >= 40 ? 'Gets on with you' : p.bond >= 20 ? 'Has gone a little cold' : 'Can hardly look at you';
     const about = g => g.person && [h('div', { class: 'about' }, face(g.person), h('div', {}, h('b', {}, g.note), mood(g.person) && h('p', {}, `${mood(g.person)}.`), g.person.taught > 0 && h('small', {}, `You have taught ${g.person.name} ${g.person.taught} ${g.person.taught === 1 ? 'thing' : 'things'}`))),
       (g.person.mem || []).length > 0 && h('div', { class: 'memories' }, h('h3', {}, `What ${g.person.name} remembers`), h('ul', {}, g.person.mem.slice().reverse().map(m => h('li', { class: m.v > 0 ? 'fond' : 'sore' }, h('b', {}, `Age ${m.age}`), m.t))))];
@@ -410,7 +409,7 @@
       heading.textContent = open ? open.title : name;
       body.replaceChildren(...real(open
         ? [btn('‹ Back', () => show(), 'quiet back'), about(open) || (open.note && h('p', { class: 'hint' }, open.note)), open.intro && h('p', {}, open.intro), facts(open), items(open)]
-        : [life.age >= 5 && tab !== 'money' && h('p', { class: 'hint' }, `${OL.timeLeft(life)} of ${OL.freeTime(life)} free moments left this year`), groups.map(g => g.fold
+        : [groups.map(g => g.fold
           ? btn([g.person && face(g.person), h('span', {}, g.title, g.note && h('small', {}, g.note)), bond(g) || '›'], () => show(g), 'fold')
           : h('section', {}, g.title !== name && h('h3', {}, g.title), g.intro && h('p', {}, g.intro), facts(g), items(g))),
         tab === 'people' && remembered()]));
