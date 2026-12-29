@@ -65,6 +65,24 @@ for (const e of OL.events.values()) {
 }
 for (const e of OL.events.values()) assert(!e.followUp || ['interview', 'date', 'court'].includes(e.pool) || scheduled.has(e.id), `${e.id}: nothing leads to this follow-up`);
 
+// ---------- cutscenes ----------
+// Everything below is also watched for big moments. js/cues.js must notice each kind, and hand over what the scene needs.
+const cues = {};
+const watch = (old, life, did) => {
+  const cue = OL.cue(old, life, did);
+  if (!cue) return;
+  cues[cue.id] = (cues[cue.id] || 0) + 1;
+  if (['kill', 'caught', 'wedding', 'baby', 'fight', 'save', 'loss'].includes(cue.id)) assert(cue.who && cue.who.name, `the ${cue.id} scene is about nobody`);
+  if (['kill', 'caught'].includes(cue.id)) assert(cue.how in OL.epitaphs, `${cue.how}: no words for the gravestone`);
+  if (cue.id === 'paper') assert(OL.papers[cue.what].length === 2, `${cue.what}: no front page`);
+  if (cue.id === 'trip') assert(OL.trips[cue.what].card, `${cue.what}: no postcard`);
+};
+for (const f of ['act', 'choose', 'nextYear', 'undo', 'travel']) {
+  const real = OL[f];
+  OL[f] = (life, ...args) => { const old = OL.mark(life); const done = real(life, ...args); if (done) watch(old, life, f === 'act' ? args[1] : ''); return done; };
+}
+for (const [kind, all] of [['scheme', OL.schemes], ['mission', OL.missions]]) for (const x of all) assert(`${kind}-${x.id}` in OL.papers, `${kind}-${x.id}: no front page`);
+
 // ---------- lives ----------
 const seen = new Set();
 const ages = [];
@@ -217,7 +235,9 @@ for (let i = 0; i < LIVES; i++) {
   ages.push(life.age);
   scores.push(OL.summary(life).score);
   for (let g = 0; g < 4 && OL.heirs(life).length; g++) {
+    const old = OL.mark(life);
     life = OL.continueAs(life, OL.pick(OL.heirs(life)).id);
+    watch(old, life);
     check(life, 'new generation');
     generations++;
     live(life);
@@ -545,6 +565,9 @@ live(hurt);
 ages.sort((a, b) => a - b);
 scores.sort((a, b) => a - b);
 const at = (list, q) => list[Math.floor(list.length * q)];
+const known = [...fs.readFileSync(path.join(root, 'js/cues.js'), 'utf8').matchAll(/scene\('(\w+)'/g)].map(m => m[1]);
+assert.deepEqual(known.filter(id => !cues[id]), [], 'cutscenes that never play');
+console.log(`Cutscenes: ${Object.entries(cues).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${id} ${n}`).join(', ')}.`);
 console.log(`${OL.events.size} events, all reached. ${LIVES} lives + ${generations} heirs, ${years} years, no stuck lives.`);
 console.log(`Age at death: 10% ${at(ages, .1)}, median ${at(ages, .5)}, 90% ${at(ages, .9)}, oldest ${ages.at(-1)}. Score: median ${at(scores, .5)}, best ${scores.at(-1)}.`);
 console.log(`${acted.size} kinds of action, all used.`);

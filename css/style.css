@@ -42,6 +42,7 @@ button:disabled { color: var(--soft); background: none; border-style: dashed; cu
 .quiet { background: none; border-color: transparent; min-height: 44px; padding: 4px 10px; color: var(--soft); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .row { display: flex; gap: 6px; }
+.settings { flex-wrap: wrap; } .settings > * { flex: 1 1 40%; }
 .notice { background: var(--panel); border: 2px solid var(--down); border-radius: 12px; padding: 10px 14px; margin: 10px 16px; }
 .hint { color: var(--soft); font-size: .9rem; }
 
@@ -259,7 +260,35 @@ dialog::backdrop { background: #0b1016a6; }
 .track b { width: 34px; height: 34px; flex: none; display: grid; place-content: center; border-radius: 50%; border: 3px solid var(--line); background: var(--page); }
 .track .done { color: var(--ink); } .track .done b { background: #ff4d5e; color: #1b2430; border-color: #1b2430; }
 .ending { font-size: 1.05rem; font-weight: 600; max-width: 34ch; }
+dialog.cut { width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 0; background: #0b0d14; color: #fff; overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.cut::backdrop { background: #0b0d14; }
+.cut[open] { display: grid; grid-template-rows: auto auto 1fr; justify-items: center; align-content: center; }
+.cut-skip { justify-self: end; width: auto; min-height: 48px; padding: 8px 20px; background: none; border: 0; color: #c8d0da; font-size: 1.05rem; font-weight: 700; outline-offset: -6px; }
+.cut-stage { display: block; width: min(100vw, 560px, calc((100dvh - 190px) * .9)); aspect-ratio: 360 / 400; overflow: hidden; }
+.cut-text { width: min(100%, 560px); min-height: 142px; padding: 16px 20px; text-align: center; }
+.cut-title { font: 400 2.3rem/1.02 Bangers, Gabarito, sans-serif; letter-spacing: .03em; color: #ffd23d; text-wrap: balance; }
+.cut-say { margin-top: 6px; font-size: 1.15rem; line-height: 1.35; text-wrap: balance; }
+
 @media (prefers-reduced-motion: no-preference) {
+  .cut-text.in > * { animation: rise .4s .25s ease-out backwards; } .cut-text.in > .cut-say { animation-delay: .6s; }
+  .who .eyes, .speaker .eyes, .cut .eyes, .cover .eyes { transform-box: fill-box; transform-origin: center; animation: blink 4.6s 1s infinite; }
+  @keyframes blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.08); } }
+  .who .face { transform-origin: 50% 100%; animation: breathe 1.9s ease-in-out infinite alternate; }
+  @keyframes breathe { to { transform: scale(1.02, .975); } }
+  .who .joy .face { animation: hop .7s ease-out, breathe 1.9s .7s ease-in-out infinite alternate; }
+  @keyframes hop { 25%, 70% { transform: translateY(-12px) scale(.97, 1.04); } 48% { transform: scale(1.06, .93); } }
+  .who .ouch .face { animation: wince .45s linear, breathe 1.9s .45s ease-in-out infinite alternate; }
+  @keyframes wince { 20%, 60% { transform: translateX(-6px) rotate(-4deg); } 40%, 80% { transform: translateX(6px) rotate(4deg); } }
+  .money.more, .money.less { animation: hop .5s ease-out; } .money.less { animation-name: wince; }
+  .scene .cloud { animation: drift 9s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translateX(26px); } }
+  .crowd { animation: cheer .42s ease-in-out infinite alternate; } .crowd:nth-child(even) { animation-delay: -.42s; }
+  @keyframes cheer { to { transform: translateY(-4px); } }
+  dialog:not(.arcade, .cut)[open] { animation: slide-up .24s ease-out; }
+  @keyframes slide-up { from { transform: translateY(40px); opacity: 0; } }
+  .new-year section:last-child h2 { animation: stamp .35s ease-out; transform-origin: 0 50%; }
+  @keyframes stamp { from { transform: scale(1.9) rotate(-5deg); opacity: 0; } }
+  button { transition: transform .09s; } button:active:not(:disabled) { transform: scale(.96); }
   .burst { animation: pow .28s ease-out; }
   .stat i { animation: fill .5s ease-out; }
   @keyframes fill { from { background-size: var(--from) 100%; } }

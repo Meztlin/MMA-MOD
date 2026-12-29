@@ -10,6 +10,7 @@ It has 305 events, ten minigames, seven special careers, eight superpowers, 22 l
 - **The dark side:** adults can murder adults, in cartoon fashion, and the police keep count. Villains also get schemes, henchmen, a lair, a doomsday machine and a world to take over. Heroes get missions.
 - **Time travel:** undo any choice, even your own death, go back to earlier ages as often as you like, stop the clock, get younger and save the dead. The reach grows with the power's level, up to any age.
 - **Minigames:** your stats make them easier or harder, and a power can help. "Let fate decide" skips one, and they can be switched off.
+- **Cutscenes:** big moments play as short drawn scenes. A tap moves on, Skip ends it, and they can be switched off. Phones set to reduce motion get still pictures.
 
 ## Play
 
@@ -63,7 +64,7 @@ A new data file also has to be listed in `index.html` and `sw.js`. The test tell
 
 Jobs and courses are in `data/work.js`. Special careers are in `data/careers.js`, and what they can do is in `js/careers.js`. Powers, origins, other heroes and villains, and endings are in `data/powers.js`, with their rules in `js/powers.js`. Murder, police, schemes, missions, the empire and signature moves are in `data/villain.js`, with their rules in `js/villain.js`. Time travel is in `js/time.js`. Homes, cars, funds, pets, hobbies, trips, crimes and illnesses are in `data/lifestyle.js`. Sports, their moments and power moves are in `data/sports.js`. Traits, dreams, trophies and which minigame each action uses are in `data/depth.js`. Extra lines for actions you repeat are in `data/lines.js`. Adding an entry is enough for it to show up in the game.
 
-Faces and scenes are drawn in `js/art.js`, minigames are in `js/games.js` and sounds are in `js/sound.js`. None of them use image or audio files.
+Faces and places are drawn in `js/art.js`, minigames are in `js/games.js` and sounds are in `js/sound.js`. Cutscenes come in three parts: `js/cues.js` decides when one plays, `js/cutscenes.js` draws and plays it, and the words are in `data/scenes.js`. A new way to murder, scheme, mission or trip needs a line there too, and the test tells you if you forget. None of them use image or audio files.
 
 ## Test
 
@@ -79,7 +80,7 @@ node test/games.js
 node test/browser.js
 ```
 
-The first checks every event and plays hundreds of random lives, plus their children's. It also tries to reach the top of every special career from birth, to take over the world and to undo everything. The second plays every minigame with a clumsy robot, to check that it can be won and lost. The third plays the real app at phone size and needs Playwright.
+The first checks every event and plays hundreds of random lives, plus their children's. It also tries to reach the top of every special career from birth, to take over the world and to undo everything. The second plays every minigame with a clumsy robot, to check that it can be won and lost. The third plays the real app at phone size, taps through every cutscene, and needs Playwright.
 
 ## Credits
 

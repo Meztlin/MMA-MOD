@@ -46,6 +46,73 @@ async function minigames({ page, shot, fits }, url) {
   assert.equal(await page.locator('.arcade').count(), 0);
 }
 
+// Every cutscene, in every version, tapped through one shot at a time.
+async function cutscenes({ page, fits }, url) {
+  await page.goto(url);
+  const total = await page.evaluate(() => {
+    const life = OL.newLife({ ...OL.randomSetup(), powers: 'always', parents: 2 });
+    const power = id => ({ id, kind: id === 'elements' ? 'fire' : '', level: 10, xp: 0, path: 'villain', alias: 'Kettle Storm', secret: 60, exposed: false, rep: 50, fame: 9 });
+    Object.assign(life, { age: 31, finalGrade: 71, degrees: Object.keys(OL.courses).slice(0, 1), prison: { years: 12, served: 0 }, cause: 'mid-sentence', ancestors: [{ name: 'Bartholomew Vale', age: 81, score: 400, title: 'x' }], rings: Array(32).fill(60), power: power('flight') });
+    const who = { id: 900, role: 'nemesis', name: 'Bartholomew', age: 52, gender: 'n', alive: true, bond: 60 };
+    const { smart, bold, hire } = OL.murder;
+    const as = (power, more) => ({ life: { ...life, power }, ...more });
+    const versions = {
+      kill: [...[...smart, ...bold, hire].map(m => ({ how: m.pick })), ...Object.keys(OL.powers).map(id => as(power(id), { how: 'Use your power' })), { how: hire.pick, again: true }],
+      awaken: [...Object.keys(OL.powers).map(id => as(power(id))), ...['water', 'wind', 'earth'].map(kind => as({ ...power('elements'), kind }))],
+      feat: Object.entries(OL.powers).flatMap(([id, p]) => p.feats.map(f => as(power(id), { what: f.id }))),
+      paper: Object.keys(OL.papers).map(what => ({ what })), trip: Object.keys(OL.trips).map(what => ({ what })), dream: Object.keys(OL.goals).map(goal => ({ goal })),
+      conquer: OL.lands.map((_, i) => ({ n: i + 1 })), lair: OL.lairs.map((_, i) => ({ n: i + 1 })), fight: [{ won: true }, { won: false }], graduate: [{}, { degree: life.degrees[0] }],
+      costume: ['hero', 'villain'].map(path => as({ ...power('mind'), path })), rewind: [{ from: 31, to: 2, died: true }, { from: 31, to: 30 }], baby: [{ who: { ...who, role: 'child', age: 0 } }, { who: { ...who, role: 'child', age: 9 } }],
+      rise: Object.entries(OL.careers).flatMap(([id, c]) => c.titles.map((_, level) => ({ life: { ...life, career: { id, level, titles: 0 } } }))),
+    };
+    const career = { id: 'athlete', kind: Object.keys(OL.sports)[0], level: 3, titles: 2, wins: 0, losses: 0 };
+    window.cues = OL.scenes.flatMap(id => (versions[id] || [{}]).map(v => ({ id, life: { ...life, career, match: { foe: 'Rocky Marmalade', final: true } }, who, how: 'Wait in the dark', ...v })));
+    return cues.length;
+  });
+  const start = i => page.evaluate(i => { window.ended = 0; OL.cutscene(cues[i], () => { window.ended++; }); return cues[i].id; }, i);
+  for (let i = 0; i < total; i++) {
+    const id = await start(i);
+    for (let taps = 0; !await page.evaluate(() => window.ended); taps++) {
+      assert(taps < 4, `${id} never ends`);
+      const wrong = await page.evaluate(() => {
+        const d = document.querySelector('.cut');
+        for (const a of d.getAnimations({ subtree: true })) if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish();
+        return [/undefined|null|NaN|\[object/.exec(d.innerHTML), d.scrollHeight > d.clientHeight + 1 && 'too tall', !d.querySelector('.cut-stage *') && 'empty'].filter(Boolean).join();
+      });
+      assert.equal(wrong, '', `${id} (${i}), shot ${taps + 1}`);
+      await page.clock.fastForward(300);
+      await page.locator('.cut').click({ position: { x: 180, y: 300 } });
+    }
+  }
+  await fits('after the cutscenes');
+  // Left alone, a scene ends by itself. Skip and Escape end it at once. It never finishes twice.
+  const last = id => page.evaluate(id => cues.findIndex(c => c.id === id), id);
+  const over = async why => { assert.equal(await page.evaluate(() => window.ended), 1, why); assert.equal(await page.locator('.cut').count(), 0, why); };
+  await start(await last('kill'));
+  await page.clock.runFor(9000);
+  await over('did not end by itself');
+  await start(await last('kill'));
+  await page.getByRole('button', { name: 'Skip' }).click();
+  await page.clock.runFor(9000);
+  await over('Skip');
+  await start(await last('birth'));
+  await page.keyboard.press('Escape');
+  await over('Escape');
+  // Less motion: still pictures, but the same story.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(await last('jail'));
+  assert(await page.evaluate(() => document.querySelector('.cut').getAnimations({ subtree: true }).every(a => a.effect.getComputedTiming().iterations === 1 && a.effect.getComputedTiming().duration <= 1)), 'things move although less motion was asked for');
+  await page.clock.runFor(9000);
+  await over('less motion');
+  // Switched off, nothing plays.
+  await page.getByRole('button', { name: 'Cutscenes on' }).click();
+  await page.getByRole('button', { name: 'Start a new life' }).first().click();
+  await page.getByRole('button', { name: 'Be born' }).click();
+  assert.equal(await page.locator('.cut').count(), 0, 'a cutscene plays although they are off');
+  assert.equal(await page.locator('#next').count(), 1);
+  return total;
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -54,6 +121,7 @@ async function minigames({ page, shot, fits }, url) {
   const errors = [];
   const open = async context => {
     const page = await context.newPage();
+    page.setDefaultTimeout(10000);
     await page.clock.install(); // lets the test skip the double-tap pause instead of waiting for it
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => m.type() === 'error' && errors.push(m.text()));
@@ -66,13 +134,15 @@ async function minigames({ page, shot, fits }, url) {
   };
   // The minigames need nothing from the life below, so they run next to it.
   const arcade = minigames(await open(await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })), url);
-  arcade.catch(() => {}); // reported below, when it is awaited
+  const films = cutscenes(await open(await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true })), url);
+  for (const part of [arcade, films]) part.catch(() => {}); // reported below, when it is awaited
   const { page, shot, fits } = await open(context);
   const saved = n => page.evaluate(k => localStorage.getItem(k), `origin-life-slot-${n}`);
   const reload = async () => { await page.reload(); await page.waitForSelector('#app > *'); };
   // Anything with a minigame opens it first. Here, fate decides.
-  const fate = async () => { if (await page.locator('.arcade').count()) await page.getByRole('button', { name: 'Let fate decide' }).click(); };
-  const click = async sel => { await page.clock.fastForward(360); await page.locator(sel).first().click(); await fate(); };
+  const fate = async () => { if (await page.locator('.arcade').count()) await page.getByRole('button', { name: 'Let fate decide' }).click(); await skip(); };
+  const skip = async () => { if (await page.locator('.cut').count()) await page.locator('.cut-skip').click(); };
+  const click = async sel => { await skip(); await page.clock.fastForward(360); await page.locator(sel).first().click(); await fate(); };
 
   await page.goto(url);
   await fits('home');
@@ -88,6 +158,11 @@ async function minigames({ page, shot, fits }, url) {
   await page.locator('#smarts').fill('77');
   await page.selectOption('#powers', 'never');
   await page.getByRole('button', { name: 'Be born' }).click();
+  // The birth scene plays, and closing the game in the middle of it loses nothing.
+  await fits('cutscene');
+  await shot('2b-cutscene');
+  assert.equal(await page.locator('.cut').count(), 1, 'no birth scene');
+  await reload();
   assert.equal(await page.locator('.who b').count(), 0);
   assert.equal(JSON.parse(await saved(1)).powers, 'never');
   const born = JSON.parse(await saved(1));
@@ -97,6 +172,7 @@ async function minigames({ page, shot, fits }, url) {
   for (let i = 0; i < 25 && !await page.locator('.choice').count(); i++) {
     await page.clock.fastForward(360);
     await page.locator('#next').dblclick();
+    await skip();
   }
   const waiting = JSON.parse(await saved(1));
   assert.equal(waiting.queue.length > 0, true, 'a double tap answered an event');
@@ -158,6 +234,7 @@ async function minigames({ page, shot, fits }, url) {
   });
   await reload();
   await page.getByRole('button', { name: 'Continue as Bo' }).click();
+  await skip();
   const heir = JSON.parse(await saved(2));
   assert.deepEqual([heir.name, heir.age, heir.gen, heir.money, heir.ancestors[0].name.startsWith('Ada')], ['Bo', 9, 2, 1000, true]);
   await reload();
@@ -199,7 +276,7 @@ async function minigames({ page, shot, fits }, url) {
   const kid = await saved(2);
   await page.evaluate(() => {
     const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
-    Object.assign(life, { age: 34, into: 'any', finalGrade: 80, degrees: ['science'], money: 60000, debt: 12000, queue: [], did: {}, school: null,
+    Object.assign(life, { age: 34, into: 'any', career: null, finalGrade: 80, degrees: ['science'], money: 60000, debt: 12000, queue: [], did: {}, school: null,
       job: { id: 'lab', level: 1, perf: 60, years: 3, raise: 0, boss: 'Priya' }, invest: { wild: 900 }, ills: ['tooth'],
       houses: [{ id: 'boat', price: 38000, value: 41000, owed: 9000 }], cars: [{ id: 'van', value: 8000 }], hobbies: { music: 55 } });
     life.flags.license = true;
@@ -257,6 +334,8 @@ async function minigames({ page, shot, fits }, url) {
   await reload();
   await page.locator('.tab').first().click();
   await page.getByRole('button', { name: /^Play (a match|for the title)/ }).click();
+  assert.equal(await page.locator('.cut').count(), 1, 'no scene before a first match');
+  await skip();
   await shot('s-match');
   await click('.choice.super');
   assert(JSON.parse(await saved(2)).match.sus > 0, 'the referees noticed nothing');
@@ -328,6 +407,7 @@ async function minigames({ page, shot, fits }, url) {
     if (!i) await shot('p-time');
     await page.getByRole('button', { name: 'Undo the last year' }).click();
     await page.locator('[data-armed]').click();
+    await skip();
     const after = JSON.parse(await saved(2));
     assert.deepEqual([after.age, after.money, after.stats, after.did, after.loops], [before.age, before.money, before.stats, {}, i + 1]);
     await click('#next');
@@ -431,6 +511,7 @@ async function minigames({ page, shot, fits }, url) {
   assert.deepEqual(JSON.parse(await saved(2)), original);
 
   await arcade;
+  const scenes = await films;
   // Offline: stop the server completely, then open the app again.
   await page.evaluate(() => navigator.serviceWorker.ready);
   await reload();
@@ -450,5 +531,5 @@ async function minigames({ page, shot, fits }, url) {
   assert.deepEqual(errors.filter(e => !/ERR_CONNECTION_REFUSED|Failed to load resource/.test(e)), []);
   await browser.close();
 
-  console.log(`Browser test passed. The clicked life took ${turns} taps.`);
+  console.log(`Browser test passed. The clicked life took ${turns} taps, and ${scenes} cutscenes played.`);
 })().catch(e => { console.error(e); process.exit(1); });

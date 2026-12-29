@@ -127,6 +127,11 @@
     const label = () => gamesOn() ? 'Minigames on' : 'Minigames off';
     return btn(label(), e => { store.setSettings({ games: !gamesOn() }); e.target.textContent = label(); }, 'quiet');
   };
+  const scenesOn = () => store.settings().scenes !== false;
+  const scenesBtn = () => {
+    const label = () => scenesOn() ? 'Cutscenes on' : 'Cutscenes off';
+    return btn(label(), e => { store.setSettings({ scenes: !scenesOn() }); e.target.textContent = label(); }, 'quiet');
+  };
   function modeBtn() {
     const dark = document.documentElement.dataset.mode === 'dark';
     return btn(dark ? 'Light mode' : 'Dark mode', () => {
@@ -149,7 +154,7 @@
         h('div', { class: 'faces' }, [1, 9, 17, 34, 55, 80].map(age => OL.portrait({ look: 162373, age, mood: age === 17 ? 20 : 80, mask: age === 34 ? 'hero' : '' })))),
       message && h('p', { class: 'notice', role: 'status' }, message),
       h('ul', { class: 'slots' }, store.slots.map(slotRow)),
-      h('footer', {}, btn([OL.icon('cup'), `Trophies: ${OL.trophies.filter(t => t.id in store.trophies()).length} of ${OL.trophies.length}`], showTrophies, 'cups'), h('div', { class: 'row' }, modeBtn(), soundBtn(), gamesBtn())));
+      h('footer', {}, btn([OL.icon('cup'), `Trophies: ${OL.trophies.filter(t => t.id in store.trophies()).length} of ${OL.trophies.length}`], showTrophies, 'cups'), h('div', { class: 'row settings' }, modeBtn(), soundBtn(), gamesBtn(), scenesBtn())));
   }
 
   function slotRow(n) {
@@ -261,16 +266,16 @@
 
   function begin(n, setup) {
     const { country, gender } = setup;
-    OL.sound('year');
     play(n, OL.newLife({ ...setup, name: setup.name.trim() || OL.firstName(country, gender), last: setup.last.trim() || OL.pick(OL.countries[country].last) }));
     save();
-    render();
+    reveal(scenesOn() && { id: 'birth', life }, () => OL.sound('year'));
   }
 
   // ---------- playing ----------
   function play(n, loaded) {
     slot = n;
     life = loaded;
+    mark = OL.mark(life);
     shown = null;
     store.setSettings({ slot: n });
     render();
@@ -278,21 +283,33 @@
 
   // The dock swaps its buttons in place, so a fast double tap must not pick an answer unseen.
   let dockReady = 0;
+  // action gives back the sound to play, or false if nothing happened.
   const guarded = action => () => {
     if (performance.now() < dockReady) return;
-    if (action() === false) return;
-    settle();
+    const sound = action();
+    if (sound !== false) settle(sound);
   };
-  function settle() {
+  let mark = null; // what mattered in this life before the last action, so big moments can be noticed
+  // did: the id of the menu action, if it was one.
+  function settle(sound, did) {
     save();
-    render();
-    dockReady = performance.now() + 350;
+    const cue = OL.cue(mark, life, did);
+    mark = OL.mark(life);
+    reveal(scenesOn() && cue, sound);
   }
+  // Plays the cutscene if there is one, then shows what is new. Without one there is only the sound.
+  function reveal(cue, sound) {
+    const show = () => { render(); dockReady = performance.now() + 350; };
+    if (cue) return OL.cutscene(cue, show);
+    show();
+    if (sound) sound();
+  }
+  const zap = () => OL.sound('power');
+  const newYear = () => OL.sound(life.alive ? 'year' : 'end');
   // The sound of the newest thing in the log.
-  function hear(before) {
+  function hear() {
     if (!life.alive) return OL.sound('end');
     const l = life.log.at(-1).lines.at(-1);
-    if (life.log.at(-1).age !== before) return OL.sound('year');
     const sum = Object.entries((l && l.fx) || {}).reduce((n, [k, v]) => n + (k === 'money' || k === 'value' ? Math.sign(v) * 4 : ['heat', 'parole', 'kill', 'kills'].includes(k) ? -v : v), 0);
     OL.sound(sum > 3 ? 'good' : sum < -3 ? 'bad' : 'tap');
   }
@@ -307,10 +324,8 @@
   }
   function choose(i, c) {
     playFor(c.play, c.label, result => {
-      if (c.power || (result && result.power)) OL.sound('power');
       if (!watchHabits(() => OL.choose(life, i, result))) return;
-      if (!c.power) hear(life.log.at(-1).age);
-      settle();
+      settle(c.power || (result && result.power) ? zap : hear);
     });
     return false;
   }
@@ -331,11 +346,12 @@
     const now = OL.pending(life);
     const s = stage(life.age);
     const old = shown || life.stats;
-    shown = { ...life.stats };
+    shown = { ...life.stats, age: life.age, money: life.money };
+    const swing = life.stats.happiness + life.stats.health - old.happiness - old.health;
     comic(life.power);
     document.documentElement.dataset.stage = s;
     const who = now && OL.person(life, now.who);
-    const log = h('main', { class: 'log', 'aria-label': 'Life log' }, life.log.map(y =>
+    const log = h('main', { class: `log${old.age === life.age ? '' : ' new-year'}`, 'aria-label': 'Life log' }, life.log.map(y =>
       h('section', { 'data-stage': stage(y.age) }, h('h2', {}, y.age === 0 ? 'Born' : `Age ${y.age}`,
         y.net ? h('small', { class: y.net > 0 ? 'up' : 'down' }, `${y.net > 0 ? '+' : '−'}${cash(Math.abs(y.net))}`) : null), y.lines.map(logLine))));
     const card = now && h('div', { class: `card${who ? ' with' : ''}`, 'aria-live': 'polite' }, life.match && scoreboard(), who && h('div', { class: 'speaker' }, face(who), h('small', {}, who.name)), now.comic && life.power && h('b', { class: 'burst', 'aria-hidden': 'true' }, OL.powers[life.power.id].sound), h('p', {}, now.text));
@@ -346,9 +362,9 @@
     screen(`game${now ? ' asking' : ''}${life.match ? ' in-match' : ''}`,
       h('header', { class: 'top' }, OL.scene(OL.place(life)),
         h('div', { class: 'who' },
-          h('button', { type: 'button', class: 'me', onclick: showLife, 'aria-label': `${life.name} ${life.last}, age ${life.age}. My life and saves` }, OL.portrait(OL.lookNow(life)),
+          h('button', { type: 'button', class: `me${swing > 7 ? ' joy' : swing < -7 ? ' ouch' : ''}`, onclick: showLife, 'aria-label': `${life.name} ${life.last}, age ${life.age}. My life and saves` }, OL.portrait(OL.lookNow(life)),
             h('span', {}, h('strong', {}, `${life.name} ${life.last}`), h('small', {}, `Age ${life.age}. My life ›`))),
-          h('strong', { class: 'money' }, cash(life.money), life.debt > 0 && h('small', {}, `Owes ${cash(life.debt)}`))),
+          h('strong', { class: `money${old.money === undefined || old.money === life.money ? '' : life.money > old.money ? ' more' : ' less'}` }, cash(life.money), life.debt > 0 && h('small', {}, `Owes ${cash(life.debt)}`))),
         h('dl', { class: 'stats' }, OL.STATS.map(k => h('div', { class: `stat ${k}` },
           h('dt', {}, cap(k)), h('dd', {}, life.stats[k] !== old[k] && h('span', { class: `change ${life.stats[k] > old[k] ? 'up' : 'down'}`, 'aria-hidden': 'true' }, `${life.stats[k] > old[k] ? '+' : '−'}${Math.abs(life.stats[k] - old[k])}`), life.stats[k]),
           h('i', { style: `--v:${life.stats[k]}%;--from:${old[k]}%`, 'aria-hidden': 'true' })))),
@@ -361,7 +377,7 @@
       log,
       h('footer', { class: `dock${now && now.choices.length > 4 ? ' many' : ''}` }, now
         ? [...now.choices.map((c, i) => btn([c.label, choiceNote(c)], guarded(() => choose(i, c)), `choice${c.power ? ' super' : ''}`, { disabled: c.locked })), takeBack()]
-        : [h('div', { class: 'row' }, takeBack(), btn('Next Year', guarded(() => { OL.nextYear(life); hear(-1); }), 'main huge', { id: 'next' }),
+        : [h('div', { class: 'row' }, takeBack(), btn('Next Year', guarded(() => { OL.nextYear(life); return newYear; }), 'main huge', { id: 'next' }),
             life.power && btn('Powers', () => openMenu('powers', 'Powers'), 'power')),
           h('nav', { class: 'row' }, OL.tabs(life).filter(([tab]) => tab !== 'powers').map(([tab, name]) => btn([OL.icon(tab), h('span', {}, name)], () => openMenu(tab, name), 'tab')))]));
     // Show the newest lines. A long question starts at its first line instead.
@@ -375,7 +391,7 @@
     const [year] = OL.destinations(life);
     if (!last && year === undefined) return null;
     const what = last ? `Undo: ${last.what}` : `Undo the whole year, back to ${year}`;
-    return btn([OL.icon('undo'), h('span', {}, last ? 'Undo' : 'Undo year')], guarded(() => { if (!(last ? OL.undo(life) : OL.travel(life, year))) return false; OL.sound('power'); }), 'undo', { 'aria-label': what, title: what });
+    return btn([OL.icon('undo'), h('span', {}, last ? 'Undo' : 'Undo year')], guarded(() => { return (last ? OL.undo(life) : OL.travel(life, year)) && zap; }), 'undo', { 'aria-label': what, title: what });
   }
 
   function choiceNote(c) {
@@ -403,8 +419,7 @@
       d.close();
       playFor(item.play, item.label, result => {
         if (!watchHabits(() => OL.act(life, tab, item.id, result))) return render();
-        if (result && result.power) OL.sound('power'); else hear(life.log.at(-1).age);
-        settle();
+        settle(result && result.power ? zap : hear, item.id);
       });
     };
     const items = g => g.items.map(i => i.sure && !i.locked ? sureBtn(i.label, `Tap again to ${i.label.toLowerCase()}`, () => go(i), 'item', i.note) : btn([i.label, itemNote(i)], () => go(i), 'item', { disabled: !!i.locked }));
@@ -456,7 +471,7 @@
       life.moments.length ? momentList(life) : h('p', {}, 'None yet. Give it time.'),
       life.ancestors.length > 0 && [h('h3', {}, 'Before you'), h('ul', { class: 'moments' },
         life.ancestors.map(a => h('li', {}, h('b', {}, a.score), `${a.name}, lived to ${a.age}. ${a.title}.`)))],
-      h('div', { class: 'row' }, modeBtn(), soundBtn(), gamesBtn()),
+      h('div', { class: 'row settings' }, modeBtn(), soundBtn(), gamesBtn(), scenesBtn()),
       btn('Saves', () => { document.querySelector('dialog').close(); showHome(); }),
     ]);
   }
@@ -482,10 +497,10 @@
         h('p', { class: 'score' }, `Score ${score}`)),
       saveFailed && h('p', { class: 'notice', role: 'alert' }, 'This could not be saved. Your device may be full or blocking storage.'),
       h('footer', { class: 'dock' },
-        life.undo.length > 0 && btn(['Take it back', h('small', {}, `Undo: ${life.undo.at(-1).what}`)], guarded(() => OL.undo(life)), 'main'),
-        OL.destinations(life).length > 0 && btn(['Rewind one year', h('small', {}, 'Not today')], guarded(() => OL.travel(life, OL.destinations(life)[0])), 'main'),
+        life.undo.length > 0 && btn(['Take it back', h('small', {}, `Undo: ${life.undo.at(-1).what}`)], guarded(() => OL.undo(life) && zap), 'main'),
+        OL.destinations(life).length > 0 && btn(['Rewind one year', h('small', {}, 'Not today')], guarded(() => OL.travel(life, OL.destinations(life)[0]) && zap), 'main'),
         OL.destinations(life).length > 1 && btn('Go back further', () => {
-          const d = sheet('Go back to', h('div', { class: 'ages' }, OL.destinations(life).map(age => btn(`Age ${age}`, () => { d.close(); OL.travel(life, age); OL.sound('power'); settle(); }))));
+          const d = sheet('Go back to', h('div', { class: 'ages' }, OL.destinations(life).map(age => btn(`Age ${age}`, () => { d.close(); OL.travel(life, age); settle(zap); }))));
         }),
         heirs.map(c => btn([`Continue as ${c.name}`, h('small', {}, `Your ${OL.roleLabel(c)}, age ${c.age}`)], guarded(() => {
           life = OL.continueAs(life, c.id);
