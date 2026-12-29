@@ -252,6 +252,16 @@ const server = http.createServer((req, res) => {
     const got = await page.evaluate(() => window.got);
     assert(got && got.score >= 0 && got.score < 0.6 && got.power === false, `${game} gave ${JSON.stringify(got)}`);
   }
+  // Real fingers and real keys reach the game: hold, let go, score.
+  for (const [down, up] of [[() => page.mouse.down(), () => page.mouse.up()], [() => page.keyboard.down(' '), () => page.keyboard.up(' ')]]) {
+    await page.evaluate(() => { window.got = undefined; OL.arcade({ game: 'nerve', title: 'Test', stat: 'Karma', value: 90, age: 30 }, r => { window.got = r; }); });
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.clock.runFor(300);
+    await page.mouse.move(180, 380);
+    for (let i = 0; i < 3; i++) { await down(); await page.clock.runFor(700); await up(); await page.clock.runFor(1500); }
+    await page.getByRole('button', { name: 'Continue' }).click();
+    assert(await page.evaluate(() => window.got.score) > 0.1, 'touches or keys do not reach the minigame');
+  }
   await page.evaluate(() => { window.got = undefined; OL.arcade({ game: 'quiz', title: 'Test', stat: 'Smarts', value: 50, age: 30 }, r => { window.got = r; }); });
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => window.got), null);

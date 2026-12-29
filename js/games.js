@@ -442,7 +442,7 @@
       const g = {
         ease: clamp(value / 100 + (used ? 0.3 : 0), 0, 1.3), power: used, hard: age >= 12, tone: name => OL.sound(name),
         say(msg, good, quiet) { say.textContent = msg; say.className = `arcade-say ${good ? 'up' : 'down'}`; if (!quiet) OL.sound(good ? 'hit' : 'miss'); if (!good) OL.buzz(40); },
-        end(score) { if (finished) return; finished = true; cancelAnimationFrame(frame); live = null; setTimeout(() => (again && score < 0.75 ? rewind() : result(clamp(score))), 500); },
+        end(score) { if (finished) return; finished = true; cancelAnimationFrame(frame); live = null; setTimeout(() => over || (again && score < 0.75 ? rewind() : result(clamp(score))), 500); },
       };
       if (game === 'quiz') live = quiz(stage, g);
       else {

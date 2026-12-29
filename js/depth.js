@@ -37,6 +37,9 @@
     if (choice.check === 'looks') deed(life, 'charm');
     if (out.bond >= 10) deed(life, 'love');
   };
+  // How far each habit is on its way to becoming a trait.
+  OL.becoming = life => life.traits.length >= OL.MAX_TRAITS ? [] : Object.entries(OL.traits).filter(([id, t]) => !has(life, id) && !has(life, t.hates) && life.deeds[t.habit])
+    .map(([, t]) => ({ name: t.name, part: Math.min(99, Math.round(life.deeds[t.habit] / t.at * 100)) })).sort((a, b) => b.part - a.part);
   OL.traitEdge = (life, check) => {
     let edge = 0;
     for (const t of life.traits) if ((OL.traits[t].check || []).includes(check)) edge += 12;

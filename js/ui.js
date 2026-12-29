@@ -297,10 +297,18 @@
     OL.sound(sum > 3 ? 'good' : sum < -3 ? 'bad' : 'tap');
   }
   let shown = null; // the stats on screen before this render, so bars can move and changes can show
+  // Shows which habits the last thing you did has fed.
+  let habit = '';
+  function watchHabits(action) {
+    const before = Object.fromEntries(OL.becoming(life).map(b => [b.name, b.part]));
+    const done = action();
+    habit = OL.becoming(life).filter(b => b.part > (before[b.name] || 0)).slice(0, 2).map(b => `${b.name} ${b.part}%`).join(', ');
+    return done;
+  }
   function choose(i, c) {
     playFor(c.play, c.label, result => {
       if (c.power || (result && result.power)) OL.sound('power');
-      if (!OL.choose(life, i, result)) return;
+      if (!watchHabits(() => OL.choose(life, i, result))) return;
       if (!c.power) hear(life.log.at(-1).age);
       settle();
     });
@@ -331,6 +339,8 @@
       h('section', { 'data-stage': stage(y.age) }, h('h2', {}, y.age === 0 ? 'Born' : `Age ${y.age}`,
         y.net ? h('small', { class: y.net > 0 ? 'up' : 'down' }, `${y.net > 0 ? '+' : '−'}${cash(Math.abs(y.net))}`) : null), y.lines.map(logLine))));
     const card = now && h('div', { class: `card${who ? ' with' : ''}`, 'aria-live': 'polite' }, life.match && scoreboard(), who && h('div', { class: 'speaker' }, face(who), h('small', {}, who.name)), now.comic && life.power && h('b', { class: 'burst', 'aria-hidden': 'true' }, OL.powers[life.power.id].sound), h('p', {}, now.text));
+    if (habit && log.lastElementChild) log.lastElementChild.append(h('p', { class: 'habit' }, `Becoming: ${habit}`));
+    habit = '';
     if (card) log.lastElementChild.append(card);
 
     screen(`game${now ? ' asking' : ''}${life.match ? ' in-match' : ''}`,
@@ -383,7 +393,7 @@
     const go = item => {
       d.close();
       playFor(item.play, item.label, result => {
-        if (!OL.act(life, tab, item.id, result)) return render();
+        if (!watchHabits(() => OL.act(life, tab, item.id, result))) return render();
         if (result && result.power) OL.sound('power'); else hear(life.log.at(-1).age);
         settle();
       });
@@ -441,8 +451,7 @@
 
   // The habits closest to turning into a trait.
   function becoming() {
-    const next = Object.entries(OL.traits).filter(([id, t]) => !life.traits.includes(id) && !life.traits.includes(t.hates) && life.deeds[t.habit]).map(([, t]) => ({ name: t.name, part: Math.min(99, Math.round(life.deeds[t.habit] / t.at * 100)) }))
-      .sort((a, b) => b.part - a.part).slice(0, life.traits.length < OL.MAX_TRAITS ? 3 : 0);
+    const next = OL.becoming(life).slice(0, 3);
     return next.length ? h('ul', { class: 'becoming' }, next.map(n => h('li', {}, h('span', {}, n.name), h('i', { style: `--v:${n.part}%`, 'aria-hidden': 'true' }), h('small', {}, `${n.part}%`)))) : !life.traits.length && h('p', {}, 'What you do again and again will decide this.');
   }
 
