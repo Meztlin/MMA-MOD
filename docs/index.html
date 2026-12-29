@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#101820">
 <title>Saints vs. College</title>
-  <script type="module" crossorigin src="./assets/index-D-clov8_.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DzWLQwYc.css">
+  <script type="module" crossorigin src="./assets/index-CtGNv-Ei.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C_UGwV1v.css">
 </head>
 <body>
 <canvas id="game" role="img" aria-label="Football field"></canvas>
@@ -16,17 +16,26 @@
 </div>
 <div id="pad">
   <div id="stick" hidden><i></i></div>
-  <div id="stick-hint">Drag here to run</div>
-  <button data-act="juke">Juke</button>
-  <button data-act="spin">Spin</button>
-  <button data-act="stiff">Stiff<br>arm</button>
-  <button data-act="sprint"><span>Sprint</span><i id="stamina"></i></button>
-  <button data-act="go">Snap</button>
+  <div id="stick-hint">Drag here to move</div>
+  <button class="p2" data-act="stiff">Stiff<br>arm</button>
+  <button class="p3" data-act="spin">Spin</button>
+  <button class="p4" data-act="juke">Juke</button>
+  <button class="p2" data-act="tackle">Tackle</button>
+  <button class="p3" data-act="dive">Dive</button>
+  <button class="p2" data-act="pick">Pick<br>it off</button>
+  <button class="p3" data-act="swat">Swat</button>
+  <button class="p4" data-act="switch">Switch</button>
+  <button class="p1" data-act="sprint"><span>Sprint</span><i id="stamina"></i></button>
+  <button class="p1" data-act="go">Snap</button>
+</div>
+<div id="calls" hidden>
+  <header><h2></h2><button id="menu">Menu</button></header>
+  <div id="cards"></div>
 </div>
 <div id="start">
   <h1>Saints vs. College</h1>
-  <p>Follow the gold arrow through the hole. Hit Juke, Spin or Stiff-arm just before contact.</p>
-  <button id="play">Play</button>
+  <p><b>Passing:</b> tap a receiver or his letter to lob it. Hold for a bullet.<br><b>Defense:</b> let go of the stick and your man plays his assignment.</p>
+  <div><button id="play-offense">Play offense</button> <button id="play-defense">Play defense</button></div>
 </div>
 <div id="rotate">Turn your phone sideways to play</div>
 </body>

@@ -1,5 +1,8 @@
 import type { Team } from './data/teams';
-import { FIELD_W, carrierOf, runner, type Play, type Player } from './sim/play';
+import { FIELD_W, ballAt, carrierOf, clamp, heading, userHasBall, type Play, type Player } from './sim/play';
+
+export const RECEIVER_COLORS = ['#ff6b5e', '#ffd84a', '#5fd3ff', '#ff9ff0', '#9dff7a'];
+export const RECEIVER_LETTERS = 'ABCDE';
 
 const PITCH = (22 * Math.PI) / 180;
 const SIN = Math.sin(PITCH);
@@ -12,8 +15,10 @@ export interface Popup { text: string; x: number; y: number; age: number }
 
 export interface Scene {
   play: Play;
-  home: Team;
-  away: Team;
+  offense: Team;
+  defense: Team;
+  /** The team in white. */
+  visitor: Team;
   popups: Popup[];
   /** 0-1, fades out after a hit. */
   shake: number;
@@ -29,7 +34,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   let focal = 0;
   let maxRatio = 2;
   let frameTime = 1 / 60;
-  const cam = { x: FIELD_W / 2, y: 0 };
+  /** `zoom` above 1 pulls the camera up and back to show more field. */
+  const cam = { x: FIELD_W / 2, y: 0, zoom: 1 };
   const crowd = g.createPattern(makeCrowd(), 'repeat')!;
   /** Each player's fall, 0 standing to 1 flat, so going down is animated. */
   const tilt = new Map<number, number>();
@@ -50,13 +56,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   /** Field yards to screen pixels; `s` is pixels per yard at that depth. */
   function project(x: number, y: number, z = 0): Pt {
     const dy = y - cam.y;
-    const dz = z - CAM_H;
+    const dz = z - CAM_H * cam.zoom;
     const depth = Math.max(NEAR, dy * COS - dz * SIN);
     const s = focal / depth;
     return { x: W / 2 + (x - cam.x) * s, y: H * 0.5 - (dy * SIN + dz * COS) * s, s };
   }
   /** The closest field line the camera can still see. */
-  const nearY = () => cam.y - CAM_H * (SIN / COS) + 2;
+  const nearY = () => cam.y - CAM_H * cam.zoom * (SIN / COS) + 2;
 
   function addQuad(x0: number, y0: number, x1: number, y1: number) {
     const lo = Math.max(y0, nearY());
@@ -111,13 +117,13 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     }
   }
 
-  function drawField(home: Team, away: Team) {
+  function drawField(near: Team, far: Team) {
     quad(-14, -22, FIELD_W + 14, 122, '#3b7f37');
     for (let y = -10; y < 110; y += 5) quad(0, y, FIELD_W, y + 5, (y / 5) % 2 ? '#3f9440' : '#46a047');
-    quad(0, -10, FIELD_W, 0, home.colors.primary);
-    quad(0, 100, FIELD_W, 110, away.colors.primary);
-    fieldText(home.name.toUpperCase(), FIELD_W / 2, -5, 8, home.colors.secondary);
-    fieldText(away.name.toUpperCase(), FIELD_W / 2, 105, 8, away.colors.secondary);
+    quad(0, -10, FIELD_W, 0, near.colors.primary);
+    quad(0, 100, FIELD_W, 110, far.colors.primary);
+    fieldText(near.name.toUpperCase(), FIELD_W / 2, -5, 8, near.colors.secondary);
+    fieldText(far.name.toUpperCase(), FIELD_W / 2, 105, 8, far.colors.secondary);
 
     const white = '#f4f8f2';
     quad(-1.6, -11.6, 0, 111.6, white);
@@ -156,21 +162,87 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     post(x + 3.08, 3.33, x + 3.08, 11);
   }
 
-  /** Pre-snap: where this run is designed to go. */
-  function drawPlayArt(play: Play) {
-    const hb = runner(play);
-    const path = [project(hb.x, hb.y + 1), project(hb.x + 1.3, play.los - 3.6), project(play.holeX, play.los), project(play.holeX + 0.4, play.los + 5)];
-    g.strokeStyle = g.fillStyle = '#ffd84a';
-    g.lineWidth = 6;
+  function arrow(points: [number, number][], color: string, width: number) {
+    const path = points.map(([x, y]) => project(x, Math.max(y, nearY())));
+    g.strokeStyle = g.fillStyle = color;
+    g.lineWidth = width;
     g.lineCap = g.lineJoin = 'round';
     g.beginPath();
     g.moveTo(path[0].x, path[0].y);
     for (const p of path.slice(1)) g.lineTo(p.x, p.y);
     g.stroke();
-    const tip = path[3];
+    const tip = path[path.length - 1];
+    const prev = path[path.length - 2];
+    const turn = Math.atan2(tip.y - prev.y, tip.x - prev.x);
     g.beginPath();
-    g.moveTo(tip.x, tip.y - 14); g.lineTo(tip.x - 12, tip.y + 6); g.lineTo(tip.x + 12, tip.y + 6);
+    for (const [a, r] of [[0, 2.4], [2.4, 1.7], [-2.4, 1.7]]) g.lineTo(tip.x + Math.cos(turn + a) * width * r, tip.y + Math.sin(turn + a) * width * r);
     g.fill();
+  }
+
+  /** Pre-snap: where the play is designed to go, or the zones your defense is guarding. */
+  function drawPlayArt(play: Play) {
+    if (!play.userOff) {
+      g.fillStyle = 'rgba(255,255,255,.16)';
+      for (const d of play.players) {
+        if (!d.zone) continue;
+        const at = project(d.zone[0], d.zone[1]);
+        const deep = d.zone[1] > play.los + 14;
+        g.beginPath();
+        g.ellipse(at.x, at.y, at.s * (deep ? 9 : 5), at.s * (deep ? 2 : 1.5), 0, 0, 7);
+        g.fill();
+        arrow([[d.x, d.y], d.zone], 'rgba(255,255,255,.35)', 2);
+      }
+      return;
+    }
+    if (play.call.kind === 'run') {
+      const back = play.players[play.control];
+      const cx = FIELD_W / 2;
+      const via: [number, number][] = play.call.mesh ? [[cx + play.call.mesh[0], play.los + play.call.mesh[1]]] : [];
+      arrow([[back.x, back.y + 1], ...via, [play.holeX, play.los], [play.holeX + 0.4, play.los + 5]], '#ffd84a', 6);
+      return;
+    }
+    play.eligible.forEach((id, i) => {
+      const r = play.players[id];
+      const end = r.path[r.path.length - 1];
+      const far = Math.min(end[1], play.los + 32);
+      const from = r.path[r.path.length - 2] ?? [r.x, r.y];
+      const k = end[1] === from[1] ? 1 : (far - from[1]) / (end[1] - from[1]);
+      arrow([[r.x, r.y], ...r.path.slice(0, -1), [from[0] + (end[0] - from[0]) * k, far]], RECEIVER_COLORS[i], 4);
+    });
+  }
+
+  function badge(x: number, y: number, i: number, size: number) {
+    g.fillStyle = RECEIVER_COLORS[i];
+    g.strokeStyle = '#101820';
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(x, y, size, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#101820';
+    g.font = `800 ${size * 1.35}px "Arial Narrow", Arial, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(RECEIVER_LETTERS[i], x, y + 1);
+  }
+  /** Where a player's badge sits on screen, kept inside the edges so far-side receivers can still be tapped. */
+  const badgeAt = (p: Player) => {
+    const at = project(p.x, p.y, 2.7);
+    return { x: clamp(at.x, 16, W - 16), y: clamp(at.y - 8, 50, H - 20) };
+  };
+
+  function drawBall(play: Play) {
+    const b = play.ball!;
+    const at = ballAt(b);
+    const land = project(b.land[0], b.land[1]);
+    g.strokeStyle = '#ffd84a';
+    g.lineWidth = 3;
+    g.beginPath(); g.ellipse(land.x, land.y, land.s * 1.1, land.s * 0.45, 0, 0, 7); g.stroke();
+    const shadow = project(at.x, at.y), p = project(at.x, at.y, at.z);
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    g.beginPath(); g.ellipse(shadow.x, shadow.y, shadow.s * 0.22, shadow.s * 0.1, 0, 0, 7); g.fill();
+    g.fillStyle = '#8a4a20';
+    g.strokeStyle = '#fff';
+    g.lineWidth = 1.5;
+    const size = Math.max(5, p.s * 0.24);
+    g.beginPath(); g.ellipse(p.x, p.y, size, size * 0.62, b.t * 9, 0, 7); g.fill(); g.stroke();
   }
 
   function drawPlayer(p: Player, t: Team, visiting: boolean, hasBall: boolean, controlled: boolean, dt: number, time: number) {
@@ -178,6 +250,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     if (at.x < -80 || at.x > W + 80 || at.y > H + 120) return;
     const s = at.s * 1.12;
     const flat = p.act === 'down' || p.act === 'dive' || p.act === 'tackled';
+    const reaching = p.act === 'swat' || p.act === 'pick';
     const lean = (tilt.get(p.id) ?? 0) + ((flat ? 1 : 0) - (tilt.get(p.id) ?? 0)) * Math.min(1, dt * 9);
     tilt.set(p.id, lean);
     const speed = Math.hypot(p.vx, p.vy);
@@ -244,7 +317,8 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       let elbow: P3, hand: P3;
       if (hasBall && r > 0) { elbow = at3(0.36, chest - 0.1, 1.12); hand = at3(0.2, chest + 0.24, 1.12); }
       else if (p.act === 'stiff' && r < 0) { elbow = at3(-0.42, 0.4, 1.4); hand = at3(-0.45, 0.85, 1.45); }
-      else if (p.lock !== null || p.act === 'dive') { elbow = at3(r * 1.3, 0.3, 1.2); hand = at3(r * 0.8, 0.65, 1.4); }
+      else if (reaching || (p.act === 'throw' && r > 0)) { elbow = at3(r * 1.1, 0.15, 1.75); hand = at3(r * 0.8, 0.25, 2.15); }
+      else if (p.lock !== null || p.act === 'dive' || p.act === 'lunge') { elbow = at3(r * 1.3, 0.3, 1.2); hand = at3(r * 0.8, 0.65, 1.4); }
       else if (set) { elbow = at3(r * 1.1, chest + 0.1, 0.75); hand = at3(r * 0.7, chest + 0.2, 0.4); }
       else { elbow = at3(r * 1.25, -swing * k * 0.6, 1.13); hand = at3(r * 1.1, -swing * k + 0.22, 1.05); }
       limb(sh, elbow, hand, 0.15, skin);
@@ -297,7 +371,31 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     }
   }
 
+  function aimCamera(play: Play) {
+    const c = carrierOf(play);
+    const passing = play.stage === 'pass' || play.stage === 'air';
+    const returning = heading(play) < 0;
+    const zoom = passing || !play.userOff || returning ? 1.3 : 1;
+    const focus = play.ball ? ballAt(play.ball) : passing ? { x: FIELD_W / 2 + (c.x - FIELD_W / 2) * 0.5, y: Math.max(c.y, play.los - 6) } : c.role === 'QB' && play.stage === 'mesh' ? { x: c.x, y: play.los - 6 } : c;
+    // On a return the runner comes toward the camera, so leave room in front of him.
+    const lead = play.ball ? -3 : returning ? -9 : 1 + c.vy * 0.12;
+    return { zoom, x: FIELD_W / 2 + (focus.x - FIELD_W / 2) * 0.9, y: focus.y - CAM_BACK * zoom + lead };
+  }
+
   return {
+    /** The receiver whose badge or body is under this touch. */
+    receiverAt(play: Play, x: number, y: number): number | null {
+      let best: number | null = null;
+      let bestGap = 38;
+      for (const id of play.eligible) {
+        const p = play.players[id];
+        const b = badgeAt(p);
+        const body = project(p.x, p.y, 1);
+        const gap = Math.min(Math.hypot(x - b.x, y - b.y), Math.hypot(x - body.x, y - body.y));
+        if (gap < bestGap) { bestGap = gap; best = id; }
+      }
+      return best;
+    },
     /** Trade sharpness for speed on phones that cannot keep up. */
     watchSpeed(seconds: number) {
       frameTime += (seconds - frameTime) * 0.03;
@@ -309,29 +407,44 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     /** Jump the camera to a new play. */
     reset(play: Play) {
       cam.x = FIELD_W / 2;
-      cam.y = runner(play).y - CAM_BACK + 1;
+      const view = aimCamera(play);
+      cam.zoom = view.zoom;
+      cam.y = view.y;
       tilt.clear();
       stride.clear();
     },
     draw(scene: Scene, dt: number) {
-      const { play, home, away } = scene;
+      const { play, offense, defense } = scene;
       const c = carrierOf(play);
-      const focus = play.handedOff ? c : runner(play);
-      const ease = 1 - Math.exp(-dt * 7);
-      cam.x += (FIELD_W / 2 + (focus.x - FIELD_W / 2) * 0.9 - cam.x) * ease;
-      cam.y += (focus.y - CAM_BACK + 1 + focus.vy * 0.12 - cam.y) * ease;
+      const view = aimCamera(play);
+      const ease = 1 - Math.exp(-dt * (play.stage === 'run' ? 7 : 4));
+      cam.zoom += (view.zoom - cam.zoom) * ease;
+      cam.x += (view.x - cam.x) * ease;
+      cam.y += (view.y - cam.y) * ease;
 
       g.save();
       if (scene.shake > 0) g.translate(Math.sin(scene.time * 90) * scene.shake * 7, Math.cos(scene.time * 71) * scene.shake * 7);
       drawStadium();
-      drawField(home, away);
+      drawField(offense, defense);
       quad(0, play.los - 0.1, FIELD_W, play.los + 0.1, '#2f6bff');
       if (play.phase === 'pre') drawPlayArt(play);
       drawGoalpost();
       for (const p of [...play.players].sort((a, b) => b.y - a.y)) {
         if (p.y < nearY() + 1) continue;
-        const hasBall = p.id === c.id;
-        drawPlayer(p, p.off ? home : away, !p.off, hasBall, p === runner(play), dt, scene.time);
+        const t = p.off ? offense : defense;
+        drawPlayer(p, t, t === scene.visitor, p === c && !play.ball, p.id === play.control, dt, scene.time);
+      }
+      if (play.ball) drawBall(play);
+      if (play.userOff && play.stage === 'pass' && play.phase !== 'dead') {
+        play.eligible.forEach((id, i) => {
+          const at = badgeAt(play.players[id]);
+          badge(at.x, at.y, i, 12);
+        });
+      } else if (play.phase === 'live' && !userHasBall(play) && !play.ball) {
+        // Point out who has the ball.
+        const at = project(c.x, c.y, 2.9);
+        g.fillStyle = '#ff5a4d';
+        g.beginPath(); g.moveTo(at.x, at.y); g.lineTo(at.x - 9, at.y - 14); g.lineTo(at.x + 9, at.y - 14); g.fill();
       }
       g.textAlign = 'center';
       g.textBaseline = 'middle';
