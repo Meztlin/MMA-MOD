@@ -2,7 +2,7 @@
 
 A funny, text-based life simulator for phones. One tap, one year. Plain HTML, CSS and JavaScript, with no accounts, ads or server. It works offline.
 
-**Status:** Steps 1 and 2 of 4 are done: the core loop, saves, life systems and 138 events. Special careers and superpowers come next.
+**Status:** Steps 1 to 3 of 4 are done: the core loop, saves, life systems, seven special careers and 174 events. Superpowers come next.
 
 ## Play
 
@@ -42,13 +42,14 @@ Add a block to a file in `data/events/`:
 | `flags`, `later`, `moment` | Remember something, schedule a follow-up, add a line to the life summary |
 | `cause` | How you died, if this outcome takes the last of your health |
 | `grades`, `performance`, `skill`, `parole` | Change school grade, job performance, a hobby (`['music', 5]`) or years left in prison |
+| `career`, `standing`, `heat`, `value`, `rise`, `demote`, `endCareer` | Special careers: start one (`['musician', 'tuba pop']`), then change its standing, police attention, company value or rung |
 | `hire`, `fired`, `promote`, `sentence`, `split`, `bankrupt`, `crash`, `escape` | Big changes. See `OL.effects` in `js/systems.js` |
 
 A new data file also has to be listed in `index.html` and `sw.js`. The test tells you if you forget.
 
 ## Change jobs, homes, pets and prices
 
-Jobs and courses are in `data/work.js`. Homes, cars, funds, pets, hobbies, trips, crimes and illnesses are in `data/lifestyle.js`. Adding an entry is enough for it to show up in the game.
+Jobs and courses are in `data/work.js`. Special careers are in `data/careers.js`, and what they can do is in `js/careers.js`. Homes, cars, funds, pets, hobbies, trips, crimes and illnesses are in `data/lifestyle.js`. Adding an entry is enough for it to show up in the game.
 
 ## Test
 
@@ -60,7 +61,7 @@ node test/sim.js
 node test/browser.js
 ```
 
-The first checks every event and plays 1,000 random lives, plus their children's. The second plays the real app at phone size and needs Playwright.
+The first checks every event and plays hundreds of random lives, plus their children's. It also tries to reach the top of every special career from birth. The second plays the real app at phone size and needs Playwright.
 
 ## Credits
 

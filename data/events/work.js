@@ -36,7 +36,7 @@ OL.addEvents('work', [
     { pick: 'Teach patiently', text: 'It takes a year. {who} becomes excellent, and never forgets who made that happen.', meet: 'friend', karma: 7, performance: 5 },
     { pick: 'Point at a cupboard', text: 'The trainee guards the cupboard with real dedication. {boss} is oddly impressed.', happiness: 7, karma: -3 },
     { pick: 'Pass them to someone else', text: 'In four years that trainee is your boss\'s boss.', performance: -6, happiness: -2 } ] },
-  { id: 'work-none', age: [20, 60], repeat: 6, when: l => !l.job && !l.school, text: 'Being out of work, you now know every daytime TV presenter by their footsteps.', choices: [
+  { id: 'work-none', age: [20, 60], repeat: 6, when: l => !l.job && !l.school && !l.career, text: 'Being out of work, you now know every daytime TV presenter by their footsteps.', choices: [
     { pick: 'Ask around for work', text: 'You paint a fence, walk a ferret and earn $900.', money: 900, happiness: 3 },
     { pick: 'Volunteer', text: 'You sort tins at the food bank. You are thanked by name for the first time in weeks.', karma: 8, happiness: 7 },
     { pick: 'Watch one more episode', text: 'It was a two-parter.', happiness: 2, fitness: -3 } ] },

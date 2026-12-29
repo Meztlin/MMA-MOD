@@ -225,7 +225,7 @@
 
   function fxChips(fx) {
     return h('p', { class: 'fx' }, Object.entries(fx || {}).map(([s, n]) =>
-      h('span', { class: (s === 'parole' ? n < 0 : n > 0) ? 'up' : 'down' }, s === 'money' ? `${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
+      h('span', { class: (['parole', 'heat'].includes(s) ? n < 0 : n > 0) ? 'up' : 'down' }, ['money', 'value'].includes(s) ? `${s === 'value' ? 'Company ' : ''}${n > 0 ? '+' : '−'}${cash(Math.abs(n))}` : `${{ heat: 'Police attention', parole: 'Sentence' }[s] || cap(s)} ${n > 0 ? '+' : '−'}${Math.abs(n)}`)));
   }
 
   function logLine(l) {

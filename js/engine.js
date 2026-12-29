@@ -72,7 +72,7 @@
     const gender = anyGender();
     return {
       name: OL.firstName(country, gender), last: pick(OL.countries[country].last), gender, country,
-      family: pick(Object.keys(OL.families)), parents: chance(80) ? 2 : 1, siblings: pick([0, 0, 1, 1, 2, 3]),
+      family: pick(Object.keys(OL.families).filter(f => !OL.families[f].royal || chance(15))), parents: chance(80) ? 2 : 1, siblings: pick([0, 0, 1, 1, 2, 3]),
       stats: Object.fromEntries(OL.STATS.map(s => [s, s === 'karma' ? 50 : s === 'health' ? int(65, 100) : int(20, 95)])),
     };
   };
@@ -83,7 +83,7 @@
     people: [], queue: [], later: [], seen: {}, flags: {}, moments: [], rings: [], log: [], ancestors: [],
     school: null, finalGrade: 0, degrees: [], job: null, pension: 0, applying: '',
     debt: 0, invest: {}, houses: [], cars: [], ills: [], hobbies: {},
-    prison: null, charge: null, wanted: 0, did: {},
+    prison: null, charge: null, wanted: 0, did: {}, career: null,
   });
 
   OL.newLife = setup => {
@@ -103,6 +103,7 @@
     for (let i = 0; i < setup.siblings; i++) addPerson(life, 'sibling', { age: int(1, Math.max(1, Math.min(14, oldest))) });
     const names = OL.living(life, 'parent').map(p => p.name).join(' and ');
     startYear(life);
+    if (fam.royal) OL.effects.career(life, ['royal']);
     note(life, `You are born in ${life.country}. ${pick(OL.births)}`);
     note(life, `Taking you home: ${names}. ${fam.text}`);
     return life;
@@ -267,6 +268,15 @@
     return true;
   };
 
+  // A waiting event can stop making sense, for example if the one before it sends you to prison.
+  function dropStale(life) {
+    life.queue = life.queue.filter(q => {
+      const e = OL.events.get(q.id);
+      const who = OL.person(life, q.who);
+      return (e.where === 'prison') === !!life.prison && (!e.when || e.when(life)) && (!e.cast || (who && who.alive && roles(e.cast).includes(who.role)));
+    });
+  }
+
   // ---------- events ----------
   OL.pending = life => {
     const q = life.queue[0];
@@ -290,6 +300,7 @@
     }
     const { fx, whoId } = apply(life, { ...out, money: (out.money || 0) - (choice.cost || 0) }, who);
     life.seen[id] = life.age;
+    dropStale(life);
     line(life, { k: 'event', t: now.text, c: now.choices[index].label, r: OL.fill(life, out.text, whoId), fx });
     checkHealth(life, out.cause);
     return true;
@@ -360,6 +371,7 @@
     if (next.age >= 6) meetFriend(next);
     startYear(next);
     OL.settle(next);
+    OL.inheritCareer(life, next);
     note(next, `You are ${next.name}, ${next.age}. ${life.name} is gone, and the story is yours now.`);
     if (next.money) note(next, `You inherit $${next.money.toLocaleString('en-US')} and a drawer of mystery keys.`);
     if (next.age < 18 && !OL.has(next, 'parent')) note(next, 'A great-aunt with eleven clocks takes you in. It is loud on the hour, but it is home.');

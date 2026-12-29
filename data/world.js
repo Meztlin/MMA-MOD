@@ -32,6 +32,7 @@
     'Quiet accountants': { text: 'You are entered in the household ledger under "ongoing".' },
     'Wedding musicians': { text: 'You have heard the same eight love songs four hundred times.' },
     'Goat farmers': { text: 'A goat gets to you before the photographer does.' },
+    'Royals of a very small country': { royal: true, text: 'Four trumpeters announce you. Two of them are related to you.' },
   };
 
   OL.births = [
@@ -77,6 +78,13 @@
   OL.titles = [
     { name: 'The Century Club', when: l => l.age >= 100 },
     { name: 'Gone Too Soon', when: l => l.age < 35 },
+    { name: 'The Crowned Head of Nine Square Miles', when: l => l.flags['top-royal'] },
+    { name: 'The Name on the Trophy', when: l => l.flags['top-athlete'] },
+    { name: 'The Song Stuck in Everyone\'s Head', when: l => l.flags['top-musician'] },
+    { name: 'The Face on Every Poster', when: l => l.flags['top-actor'] },
+    { name: 'The One Who Ran the Country', when: l => l.flags['top-politician'] },
+    { name: 'The Name on the Building', when: l => l.flags['top-business'] },
+    { name: 'The Shadow Behind the Dry Cleaner\'s', when: l => l.flags['top-crime'] },
     { name: 'The Patron Saint of Next Door', when: l => l.stats.karma >= 85 },
     { name: 'The Cautionary Tale', when: l => l.stats.karma <= 15 },
     { name: 'The Full House', when: (l, happy, kids) => kids >= 4 },

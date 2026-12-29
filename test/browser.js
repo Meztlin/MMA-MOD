@@ -183,9 +183,33 @@ const server = http.createServer((req, res) => {
   await fits('interview');
   await click('.choice:not([disabled])');
   await fits('after interview');
+  // Start a special career from the menu, then open its page.
+  const edit = change => page.evaluate(c => {
+    const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
+    localStorage.setItem('origin-life-slot-2', JSON.stringify(Object.assign(life, c)));
+  }, change);
+  await edit({ queue: [], job: null, hobbies: { music: 60 }, did: {} });
+  await reload();
+  await page.locator('.tab').first().click();
+  await page.getByRole('button', { name: 'Special careers' }).click();
+  await shot('c-list');
+  await page.getByRole('button', { name: 'Musician' }).click();
+  await shot('c-start');
+  await click('.choice:not([disabled])');
+  assert.equal(JSON.parse(await saved(2)).career.id, 'musician');
+  for (const [id, kind] of [['musician', 'tuba pop'], ['business', 'jam company'], ['crime', 'a magic shop'], ['royal', '']]) {
+    await edit({ career: { id, kind, level: 2, standing: 60, years: 2, heat: 45, value: id === 'business' ? 900000 : 0 }, did: {} });
+    await reload();
+    await page.locator('.tab').first().click();
+    await fits(`${id} menu`);
+    await shot(`c-${id}`);
+    await page.locator('.item:not([disabled])').first().click();
+    await fits(`${id} result`);
+    if (id === 'crime') await shot('c-result');
+  }
   await page.evaluate(() => {
     const life = JSON.parse(localStorage.getItem('origin-life-slot-2'));
-    Object.assign(life, { job: null, prison: { years: 5, served: 1 }, did: {} });
+    Object.assign(life, { job: null, career: null, prison: { years: 5, served: 1 }, did: {} });
     localStorage.setItem('origin-life-slot-2', JSON.stringify(life));
   });
   await reload();

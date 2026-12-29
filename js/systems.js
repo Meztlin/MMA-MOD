@@ -20,7 +20,8 @@
   OL.netWorth = life => life.money - life.debt
     + Object.values(life.invest).reduce((a, b) => a + b, 0)
     + life.houses.reduce((sum, h) => sum + h.value - h.owed, 0)
-    + life.cars.reduce((sum, c) => sum + c.value, 0);
+    + life.cars.reduce((sum, c) => sum + c.value, 0)
+    + (life.career ? life.career.value : 0);
 
   OL.words = life => ({
     job: (life.applying ? OL.jobs[life.applying].titles[0] : OL.jobTitle(life) || 'worker').toLowerCase(),
@@ -38,9 +39,9 @@
   OL.petMortality = p => p.age < OL.pets[p.kind].life * 0.6 ? 0.01 : Math.min(0.6, 0.12 * p.age / OL.pets[p.kind].life);
 
   OL.income = life => {
-    if (!adult(life)) return life.job ? OL.pay(life) : 0;
+    if (!adult(life)) return OL.pay(life) + OL.careerPay(life);
     if (life.prison) return life.pension;
-    if (life.job) return OL.pay(life) + life.pension;
+    if (life.job || life.career) return OL.pay(life) + OL.careerPay(life) + life.pension;
     const odd = life.age >= 67 ? 14000 : life.school ? 6000 : 9000; // state pension, student jobs, odd jobs
     return Math.max(odd, life.pension);
   };
@@ -62,6 +63,8 @@
     life.prison = { years, served: 0 };
     life.flags.record = true;
     leaveJob(life);
+    if (life.career) addMoney(life, life.career.value); // a company is sold, not lost
+    life.career = null;
     life.school = null;
     life.applying = '';
     life.moments.push({ age: life.age, t: `Went to prison for ${years} ${years === 1 ? 'year' : 'years'}.` });
@@ -107,6 +110,7 @@
       return 0;
     },
     bankrupt(life) {
+      if (life.career && life.career.id === 'business') life.career = null;
       Object.assign(life, { debt: 0, invest: {}, houses: [], cars: [], money: Math.min(life.money, 500) });
     },
     pet(life, kind) { getPet(life, kind); },
@@ -215,7 +219,7 @@
       life.invest[f] = Math.max(0, Math.round(life.invest[f] * (1 + Math.max(-95, change) / 100)));
     }
     if (!adult(life)) {
-      if (life.job) life.money += OL.pay(life);
+      life.money += OL.income(life);
       return;
     }
     const costs = OL.costs(life);
@@ -290,11 +294,15 @@
   OL.yearly = life => {
     yearSchool(life);
     yearJob(life);
+    OL.yearCareer(life);
     yearMoney(life);
     yearPeople(life);
     yearCrime(life);
     yearHealth(life);
   };
+
+  // For js/careers.js.
+  Object.assign(OL.kit, { item: (...a) => item(...a), needs });
 
   // ---------- menus ----------
   // An item is locked when `locked` holds a reason. `once` items can be done once a year. `sure` items ask twice.
@@ -314,9 +322,10 @@
   }
   function lockedJob(life, id) {
     const j = OL.jobs[id];
-    if (j.part) return life.age < 15 ? 'You can start at 15' : life.age >= 21 ? 'For under 21s' : '';
+    if (j.part) return life.career ? 'Leave your current career first' : life.age < 15 ? 'You can start at 15' : life.age >= 21 ? 'For under 21s' : '';
     if (!adult(life)) return 'You can start at 18';
     if (!freeToWork(life)) return 'Finish college first';
+    if (life.career) return 'Leave your current career first';
     return needs(life, j.needs);
   }
 
@@ -340,6 +349,7 @@
         ],
       });
     }
+    groups.push(...OL.careerGroups(life));
     if (life.job) {
       const top = life.job.level === jobOf(life).titles.length - 1;
       groups.push({
@@ -392,7 +402,7 @@
               life.school = { at: 'college', course: id, grade: clamp(Math.round((life.finalGrade + life.stats.smarts) / 2)), year: 0 };
               if (life.job && !jobOf(life).part) leaveJob(life);
               return { text: `You enrol in ${c.name}. You buy a scarf that suggests you have thoughts.`, happiness: 6 };
-            }, { note: `${c.years} years, ${cash(c.fee)} a year`, locked: life.finalGrade < c.grade ? `Needs a final grade of ${c.grade} (yours is ${life.finalGrade})` : '' });
+            }, { note: `${c.years} years, ${cash(c.fee)} a year`, locked: life.career ? 'Leave your current career first' : life.finalGrade < c.grade ? `Needs a final grade of ${c.grade} (yours is ${life.finalGrade})` : '' });
           }),
         ],
       });
@@ -668,6 +678,8 @@
       const j = raw.job;
       life.job = { id: j.id, level: whole(j.level, 0, OL.jobs[j.id].titles.length - 1), perf: whole(j.perf, 0, 100), years: whole(j.years, 0, 100), raise: whole(j.raise, 0, 100), boss: typeof j.boss === 'string' ? j.boss.slice(0, 24) : 'Sam' };
     }
+    life.career = OL.repairCareer(raw.career, { obj, whole });
+    if (life.career) life.job = null;
     life.pension = whole(raw.pension, 0, 1e7);
     life.applying = has(OL.jobs, raw.applying) ? raw.applying : '';
     life.debt = whole(raw.debt, 0, 1e12);
