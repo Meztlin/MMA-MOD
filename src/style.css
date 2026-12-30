@@ -13,8 +13,15 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
   display: inline-flex; margin: max(10px, env(safe-area-inset-top)) 0 0 max(14px, env(safe-area-inset-left)); background: #101820; font-size: 15px; line-height: 26px;
   border-radius: 4px; overflow: hidden;
 }
-#board b { background: #d3bc8d; color: #101820; padding: 0 12px; }
-#board span { padding: 0 12px; }
+#board > span { padding: 0 10px; display: flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#board .team { padding: 0 8px; position: relative; font-weight: 700; }
+#board .team strong { font-size: 19px; }
+/* Timeouts left */
+#board .team i { position: absolute; bottom: 2px; left: 8px; height: 2px; background: currentColor; }
+#board .has-ball b::after { content: ""; display: inline-block; width: 8px; height: 6px; margin-left: 5px; border-radius: 50%; background: #c9793f; vertical-align: 2px; outline: 1px solid #fff; }
+#down { background: #ffd84a; color: #101820; font-weight: 700; }
+#down:empty, #spot:empty { display: none !important; }
+#flag { position: absolute; top: 48px; left: max(14px, env(safe-area-inset-left)); background: #ffd84a; color: #101820; font-weight: 800; padding: 2px 12px; border-radius: 4px; }
 #banner {
   position: absolute; top: 24%; left: 0; right: 0; text-align: center; font-weight: 800; font-size: min(13vh, 56px); line-height: 1;
   text-shadow: 0 3px 0 #101820, 0 0 14px #101820; opacity: 0; transform: translateY(8px);
@@ -50,8 +57,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 
 #start, #rotate { position: fixed; inset: 0; background: #101820e8; display: grid; place-content: center; justify-items: center; text-align: center; padding: 24px; }
 #start h1 { font-size: min(14vh, 60px); line-height: 1; margin: 0; color: #d3bc8d; }
-#start p { font-size: 17px; max-width: 26em; line-height: 1.4; }
-#start button { font: inherit; font-size: 22px; font-weight: 800; margin: 4px; padding: 12px 30px; border: 0; border-radius: 6px; background: #d3bc8d; color: #101820; }
+#start > p, #start details p { font-size: 17px; max-width: 26em; line-height: 1.4; }
+#start > div button { font: inherit; font-size: 22px; font-weight: 800; margin: 4px; padding: 12px 30px; border: 0; border-radius: 6px; background: #d3bc8d; color: #101820; }
 #rotate { display: none; background: #101820; font-size: 22px; font-weight: 700; z-index: 9; }
 @media (orientation: portrait) { #rotate { display: grid; } }
 @media (prefers-reduced-motion: reduce) { #banner { transition: none; } }
@@ -77,3 +84,30 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 #cards button:active { outline: 3px solid #ffd84a; }
 #cards svg { flex: 1; min-height: 0; width: 100%; }
 #cards small { font-size: 12px; font-weight: 500; line-height: 1.15; }
+
+#calls header p { margin: 0 auto 0 14px; font-size: 15px; font-variant-numeric: tabular-nums; }
+#calls header { gap: 8px; }
+#timeout { min-height: 44px; padding: 0 16px; font: inherit; font-weight: 700; border: 0; border-radius: 6px; background: #ffd84a; color: #101820; }
+#cards button.kick { background: #6a3d7a; justify-content: center; align-items: center; font-size: 18px; }
+#start form { display: flex; flex-wrap: wrap; gap: 8px 28px; justify-content: center; margin: 14px 0 10px; }
+#start fieldset { border: 0; margin: 0; padding: 0; display: flex; }
+#start legend { font-size: 14px; margin: 0 auto 4px; padding: 0; }
+#start label input { position: absolute; opacity: 0; }
+#start label span { display: grid; place-items: center; min-height: 44px; min-width: 48px; padding: 0 14px; border: 1px solid #ffffff60; margin-left: -1px; font-weight: 700; }
+#start label input:checked + span { background: #fff; color: #101820; }
+#start label input:focus-visible + span { outline: 3px solid #ffd84a; }
+#start details { font-size: 15px; margin-top: 8px; }
+#start summary { padding: 8px; }
+#start details p { font-size: 15px; margin: 0; }
+#start #final { font-size: 26px; font-weight: 800; margin: 8px 0 0; }
+@media (max-height: 340px) { #start h1 { font-size: 34px; } }
+
+#meter { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); width: 300px; margin-left: -170px; pointer-events: none; }
+#meter p { margin: 0 0 6px; text-align: center; font-weight: 800; font-size: 18px; text-shadow: 0 2px 0 #101820, 0 0 8px #101820; }
+.track { position: relative; height: 22px; background: #101820d0; border: 2px solid #fff; border-radius: 4px; margin-top: 6px; overflow: hidden; }
+.track u { position: absolute; top: 0; bottom: 0; background: #4fae52; }
+.track i { position: absolute; top: 0; bottom: 0; left: 0; background: #ffd84a; }
+.track em { position: absolute; top: 0; bottom: 0; width: 3px; background: #ff5a4d; }
+.aim u { left: 42%; width: 16%; }
+.aim i { width: 5px; margin-left: -2px; }
+#start { overflow-y: auto; touch-action: pan-y; }

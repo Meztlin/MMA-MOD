@@ -1,5 +1,5 @@
 import type { Team } from './data/teams';
-import { FIELD_W, ballAt, carrierOf, clamp, heading, userHasBall, type Play, type Player } from './sim/play';
+import { FIELD_W, RETURNER, ballAt, carrierOf, clamp, heading, userHasBall, type Play, type Player } from './sim/play';
 
 export const RECEIVER_COLORS = ['#ff6b5e', '#ffd84a', '#5fd3ff', '#ff9ff0', '#9dff7a'];
 export const RECEIVER_LETTERS = 'ABCDE';
@@ -19,6 +19,8 @@ export interface Scene {
   defense: Team;
   /** The team in white. */
   visitor: Team;
+  /** First-down line, or null when there isn't one. */
+  marker: number | null;
   popups: Popup[];
   /** 0-1, fades out after a hit. */
   shake: number;
@@ -232,7 +234,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     const b = play.ball!;
     const at = ballAt(b);
     const land = project(b.land[0], b.land[1]);
-    g.strokeStyle = '#ffd84a';
+    g.strokeStyle = play.call.formation === 'Kick' && !play.kick ? 'transparent' : '#ffd84a';
     g.lineWidth = 3;
     g.beginPath(); g.ellipse(land.x, land.y, land.s * 1.1, land.s * 0.45, 0, 0, 7); g.stroke();
     const shadow = project(at.x, at.y), p = project(at.x, at.y, at.z);
@@ -373,6 +375,10 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 
   function aimCamera(play: Play) {
     const c = carrierOf(play);
+    if (play.kick && play.stage === 'air') {
+      const r = play.players[RETURNER];
+      return { zoom: 1.45, x: FIELD_W / 2 + (r.x - FIELD_W / 2) * 0.9, y: r.y - CAM_BACK * 1.45 + 1 };
+    }
     const passing = play.stage === 'pass' || play.stage === 'air';
     const returning = heading(play) < 0;
     const zoom = passing || !play.userOff || returning ? 1.3 : 1;
@@ -426,13 +432,14 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       if (scene.shake > 0) g.translate(Math.sin(scene.time * 90) * scene.shake * 7, Math.cos(scene.time * 71) * scene.shake * 7);
       drawStadium();
       drawField(offense, defense);
-      quad(0, play.los - 0.1, FIELD_W, play.los + 0.1, '#2f6bff');
-      if (play.phase === 'pre') drawPlayArt(play);
+      if (!play.kick) quad(0, play.los - 0.1, FIELD_W, play.los + 0.1, '#2f6bff');
+      if (scene.marker !== null) quad(0, scene.marker - 0.12, FIELD_W, scene.marker + 0.12, '#ffd84a');
+      if (play.phase === 'pre' && !play.kick && play.call.formation !== 'Kick') drawPlayArt(play);
       drawGoalpost();
       for (const p of [...play.players].sort((a, b) => b.y - a.y)) {
         if (p.y < nearY() + 1) continue;
         const t = p.off ? offense : defense;
-        drawPlayer(p, t, t === scene.visitor, p === c && !play.ball, p.id === play.control, dt, scene.time);
+        drawPlayer(p, t, t === scene.visitor, p === c && !play.ball && !(play.kick && play.stage === 'air'), p.id === play.control, dt, scene.time);
       }
       if (play.ball) drawBall(play);
       if (play.userOff && play.stage === 'pass' && play.phase !== 'dead') {
@@ -440,7 +447,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
           const at = badgeAt(play.players[id]);
           badge(at.x, at.y, i, 12);
         });
-      } else if (play.phase === 'live' && !userHasBall(play) && !play.ball) {
+      } else if (play.phase === 'live' && !userHasBall(play) && !play.ball && play.stage !== 'air') {
         // Point out who has the ball.
         const at = project(c.x, c.y, 2.9);
         g.fillStyle = '#ff5a4d';

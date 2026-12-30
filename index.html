@@ -10,7 +10,11 @@
 <body>
 <canvas id="game" role="img" aria-label="Football field"></canvas>
 <div id="hud">
-  <div id="board"><b id="spot"></b><span id="stats"></span></div>
+  <div id="board">
+    <span class="team"><b></b><strong></strong><i></i></span><span class="team"><b></b><strong></strong><i></i></span>
+    <span id="clock"></span><span id="down"></span><span id="spot"></span>
+  </div>
+  <div id="flag" hidden>Flag</div>
   <div id="banner" role="status"></div>
 </div>
 <div id="pad">
@@ -23,18 +27,38 @@
   <button class="p3" data-act="dive">Dive</button>
   <button class="p2" data-act="pick">Pick<br>it off</button>
   <button class="p3" data-act="swat">Swat</button>
+  <button class="p2" data-act="fair">Fair<br>catch</button>
   <button class="p4" data-act="switch">Switch</button>
   <button class="p1" data-act="sprint"><span>Sprint</span><i id="stamina"></i></button>
   <button class="p1" data-act="go">Snap</button>
+  <div id="meter" hidden><p></p><div class="track power"><u></u><i></i><em></em></div><div class="track aim"><u></u><i></i></div></div>
 </div>
 <div id="calls" hidden>
-  <header><h2></h2><button id="menu">Menu</button></header>
+  <header><h2></h2><p></p><button id="timeout">Timeout</button><button id="menu">Menu</button></header>
   <div id="cards"></div>
 </div>
 <div id="start">
   <h1>Saints vs. College</h1>
-  <p><b>Passing:</b> tap a receiver or his letter to lob it. Hold for a bullet.<br><b>Defense:</b> let go of the stick and your man plays his assignment.</p>
-  <div><button id="play-offense">Play offense</button> <button id="play-defense">Play defense</button></div>
+  <p id="final" hidden></p>
+  <form>
+    <fieldset><legend>Difficulty</legend>
+      <label><input type="radio" name="level" value="easy" checked><span>Easy</span></label>
+      <label><input type="radio" name="level" value="medium"><span>Medium</span></label>
+      <label><input type="radio" name="level" value="hard"><span>Hard</span></label>
+    </fieldset>
+    <fieldset><legend>Quarter length</legend>
+      <label><input type="radio" name="minutes" value="1"><span>1 min</span></label>
+      <label><input type="radio" name="minutes" value="2" checked><span>2</span></label>
+      <label><input type="radio" name="minutes" value="3"><span>3</span></label>
+      <label><input type="radio" name="minutes" value="4"><span>4</span></label>
+      <label><input type="radio" name="minutes" value="5"><span>5</span></label>
+    </fieldset>
+  </form>
+  <div><button id="resume" hidden>Resume</button> <button id="play">Kick off</button></div>
+  <details><summary>How to play</summary><p>
+    <b>Passing:</b> tap a receiver or his letter to lob it. Hold for a bullet.
+    <b>Defense:</b> let go of the stick and your man plays his assignment.
+    <b>Kicking:</b> tap once to start, again for power, again when the marker is centered.</p></details>
 </div>
 <div id="rotate">Turn your phone sideways to play</div>
 <script type="module" src="/src/main.ts"></script>

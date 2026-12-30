@@ -3,14 +3,14 @@
 // its own goal line is y=0 and the goal line it is attacking is y=100.
 import type { Team } from '../data/teams';
 import { cpuCarrier, cpuQuarterback } from './ai';
-import { ROUTES, defenseSpots, offenseSpots, type DefPlay, type OffPlay, type Role, type Route, type Spot } from './playbook';
+import { DEFENSE, RETURN, ROUTES, defenseSpots, offenseSpots, type DefPlay, type OffPlay, type Role, type Route, type Spot } from './playbook';
 
 export const FIELD_W = 53.33;
 export const STEP = 1 / 60;
 const CENTER = FIELD_W / 2;
 
 export type Move = 'juke' | 'spin' | 'stiff';
-export type DefAct = 'tackle' | 'dive' | 'swat' | 'pick' | 'switch';
+export type DefAct = 'tackle' | 'dive' | 'swat' | 'pick' | 'switch' | 'fair';
 type Act = 'run' | Move | 'lunge' | 'dive' | 'swat' | 'pick' | 'throw' | 'stun' | 'tackled' | 'down';
 
 export interface Input {
@@ -64,21 +64,30 @@ export interface Player {
 }
 
 export interface PlayEvent {
-  type: 'handoff' | 'juke' | 'whiff' | 'broken' | 'stiffed' | 'pancake' | 'tackle' | 'td' | 'oob' | 'throw' | 'catch' | 'pick' | 'swat' | 'drop';
+  type: 'handoff' | 'juke' | 'whiff' | 'broken' | 'stiffed' | 'pancake' | 'tackle' | 'td' | 'oob' | 'throw' | 'catch' | 'pick' | 'swat' | 'drop' | 'flag' | 'fumble';
   x: number;
   y: number;
   /** 0-1, how hard the contact was. */
   power: number;
 }
 
+export interface Flag {
+  type: 'offside' | 'holding' | 'interference';
+  /** Where the foul happened. */
+  spot: number;
+}
+
 export interface Result {
-  kind: 'tackle' | 'oob' | 'td' | 'safety' | 'incomplete';
+  /** `dead` is a kick nobody returned: touchback, fair catch or out of bounds. */
+  kind: 'tackle' | 'oob' | 'td' | 'safety' | 'incomplete' | 'dead';
   yards: number;
   /** Where the next play starts, still measured the way this play's offense was going. */
   spot: number;
   /** The defense ended up with the ball. */
   turnover: boolean;
   sack: boolean;
+  fumble: boolean;
+  flag: Flag | null;
 }
 
 export interface Ball {
@@ -89,6 +98,8 @@ export interface Ball {
   time: number;
   to: number;
   bullet: boolean;
+  /** Height added at the top of the arc. */
+  peak: number;
   /** Defenders who already had their chance to reach it on the way by. */
   tried: Set<number>;
 }
@@ -112,6 +123,11 @@ export interface Play {
   /** The player the person is steering. */
   control: number;
   jukeDir: number;
+  /** Set on kickoff and punt returns. `dead` is where the ball is spotted if it cannot be returned. */
+  kick: { kind: 'kickoff' | 'punt'; dead: number | null } | null;
+  flag: Flag | null;
+  /** The ball came loose on the tackle and the other side recovered. */
+  lost: boolean;
   events: PlayEvent[];
   result: Result | null;
   rng: () => number;
@@ -140,21 +156,26 @@ export const canMove = (p: Player) => p.act === 'run' && p.lock === null;
 
 export interface Setup { offense: Team; defense: Team; call: OffPlay; cover: DefPlay; los: number; seed: number; userOff: boolean }
 
+function makePlayer(id: number, [role, x, y, num]: Spot, off: boolean, t: Team): Player {
+  const [spd, str, tck, skl] = BASE[role];
+  const edge = (off ? t.offense : t.defense) - 85;
+  return {
+    id, off, role, num, x, y, vx: 0, vy: 0, face: off ? 0 : Math.PI,
+    spd: spd + (t.speed - 85), str: str + edge, tck: tck + edge, skl: skl + edge * 0.5,
+    act: 'run', t: 0, stamina: 1, lock: null, lockT: 0, target: null, cool: 0, fooled: 0,
+    path: [], stop: false, rush: false, zone: null, seen: [0, 0],
+  };
+}
+
 export function createPlay({ offense, defense, call, cover, los, seed, userOff }: Setup): Play {
   const rng = makeRng(seed);
   // Linebackers and safeties never line up in quite the same place twice.
   const shade = (role: Role) => (role === 'S' ? 5 : role === 'LB' ? 1.6 : 0) * (rng() - 0.5);
   const place = (spots: Spot[], off: boolean, t: Team, firstId: number): Player[] =>
     spots.map(([role, dx, dy, num], i) => {
-      const [spd, str, tck, skl] = BASE[role];
-      const edge = (off ? t.offense : t.defense) - 85;
-      return {
-        id: firstId + i, off, role, num,
-        x: CENTER + dx + shade(role), y: los + (off ? dy : Math.max(1, dy + shade(role))), vx: 0, vy: 0, face: off ? 0 : Math.PI,
-        spd: spd + (t.speed - 85), str: str + edge, tck: tck + edge, skl: skl + edge * 0.5,
-        act: 'run', t: 0, stamina: 1, lock: null, lockT: 0, target: null, cool: 0, fooled: 0,
-        path: [], stop: false, rush: false, zone: null, seen: [0, 0],
-      };
+      // Defenders never line up in the back of the end zone.
+      const depth = Math.min(Math.max(1, dy + shade(role)), Math.max(1, 109 - los));
+      return makePlayer(firstId + i, [role, CENTER + dx + shade(role), los + (off ? dy : depth), num], off, t);
     });
   const offs = place(offenseSpots(call), true, offense, 0);
   const defs = place(defenseSpots(cover), false, defense, 11);
@@ -187,8 +208,42 @@ export function createPlay({ offense, defense, call, cover, los, seed, userOff }
     phase: 'pre', stage: call.kind === 'pass' ? 'pass' : call.keep ? 'run' : 'mesh', t: 0, los, call, defense: cover,
     holeX: CENTER + (call.hole ?? 0), players, carrier: qb.id, ball: null, eligible,
     userOff, control: !userOff ? middle.id : call.kind === 'pass' || call.keep ? qb.id : back.id,
-    jukeDir: 1, events: [], result: null, rng,
+    jukeDir: 1, kick: null, flag: null, lost: false, events: [], result: null, rng,
   };
+}
+
+/** The player who fields kicks. */
+export const RETURNER = 0;
+
+interface ReturnSetup { receiving: Team; kicking: Team; kind: 'kickoff' | 'punt'; from: number; seed: number; userOff: boolean }
+
+/** A kick return. The receiving side is the offense, and `from` is where the kicking side lines up, in its yards. */
+export function createReturn({ receiving, kicking, kind, from, seed, userOff }: ReturnSetup): Play {
+  const deep = kind === 'kickoff' ? 3 : Math.max(5, from - 44);
+  const front = kind === 'kickoff' ? from - 12 : from - 1.5;
+  const offs: Player[] = [makePlayer(RETURNER, ['HB', CENTER, deep, 22], true, receiving)];
+  const defs: Player[] = [];
+  for (let i = 0; i < 10; i++) {
+    const x = 5 + (i * (FIELD_W - 10)) / 9;
+    const role: Role = i % 2 ? 'FB' : 'TE';
+    offs.push(makePlayer(i + 1, [role, x, front - (i % 2 ? (kind === 'kickoff' ? 14 : 3) : 0), 40 + i], true, receiving));
+    defs.push(makePlayer(i + 11, [i === 0 || i === 9 ? 'CB' : 'LB', kind === 'kickoff' ? x : CENTER + (i - 4.5) * (i === 0 || i === 9 ? 4 : 1.7), from, 30 + i], false, kicking));
+  }
+  // The kicker hangs back as the last line of defense.
+  defs.push(makePlayer(21, ['QB', CENTER, from + (kind === 'kickoff' ? 6 : 13), 3], false, kicking));
+  return {
+    phase: 'pre', stage: 'air', t: 0, los: deep, call: RETURN, defense: DEFENSE[0], holeX: CENTER, players: [...offs, ...defs],
+    carrier: RETURNER, ball: null, eligible: [], userOff, control: userOff ? RETURNER : 15, jukeDir: 1,
+    kick: { kind, dead: null }, flag: null, lost: false, events: [], result: null, rng: makeRng(seed),
+  };
+}
+
+/** Send a kick on its way. `dead` marks one that cannot be returned. */
+export function launchKick(play: Play, { x, y, hang, dead }: { x: number; y: number; hang: number; dead: number | null }) {
+  const kicker = play.players[21];
+  play.ball = { from: [kicker.x, kicker.y], land: [x, y], t: 0, time: hang, to: RETURNER, bullet: false, peak: 14, tried: new Set() };
+  play.kick!.dead = dead;
+  play.phase = 'live';
 }
 
 /** Give each man-to-man defender a receiver, and line everyone up across from someone. */
@@ -239,7 +294,15 @@ export const pressure = (play: Play, p: Player) =>
   Math.min(99, ...play.players.filter((d) => d.off !== p.off && canMove(d)).map((d) => dist(d, p)));
 
 export function snap(play: Play) {
-  if (play.phase === 'pre') play.phase = 'live';
+  if (play.phase !== 'pre') return;
+  play.phase = 'live';
+  if (play.rng() < 0.02) throwFlag(play, 'offside', play.los);
+}
+
+function throwFlag(play: Play, type: Flag['type'], spot: number) {
+  if (play.flag) return;
+  play.flag = { type, spot };
+  emit(play, 'flag', carrierOf(play));
 }
 
 function emit(play: Play, type: PlayEvent['type'], at: { x: number; y: number }, power = 0) {
@@ -337,7 +400,11 @@ function turnTo(p: Player, angle: number, dt: number) {
 function moveBallHandler(play: Play, c: Player, input: Input, dt: number) {
   const user = userHasBall(play);
   if (play.stage === 'mesh') return runMesh(play, dt);
-  if (play.stage === 'air') return steer(c, 0, 0, 0, 14, dt);
+  if (play.stage === 'air') {
+    if (!play.kick) return steer(c, 0, 0, 0, 14, dt);
+    if (user && input.act === 'fair' && play.kick.kind === 'punt' && play.kick.dead === null) play.kick.dead = play.ball!.land[1];
+    return goTo(c, play.ball!.land[0], play.ball!.land[1], topSpeed(c), 34, dt);
+  }
   if (play.stage === 'pass') {
     const ctl = user ? input : cpuQuarterback(play, c);
     if (ctl.pass) return throwBall(play, ctl.pass.to, ctl.pass.bullet);
@@ -422,6 +489,13 @@ function startJuke(play: Play, c: Player, input: Input) {
 }
 
 function moveTeammate(play: Play, p: Player, dt: number) {
+  if (play.stage === 'air' && play.kick) {
+    // Drop back and form a wall in front of the returner.
+    const [x, y] = play.ball!.land;
+    const row = p.id % 2;
+    goTo(p, x + (p.id - 5.5) * 2.6, Math.min(p.y, Math.max(y, 0) + 11 + row * 7), topSpeed(p) * 0.85, 22, dt);
+    return;
+  }
   if (play.stage === 'air' && play.ball!.to === p.id) {
     goTo(p, play.ball!.land[0], play.ball!.land[1], topSpeed(p) * 1.05, 34, dt);
     return;
@@ -516,6 +590,8 @@ function driveBlock(play: Play, b: Player, dt: number) {
   b.lockT -= dt * (!passing && (c.y - d.y) * dir > 1.5 ? 2.2 : 1);
   if (b.lockT <= 0) {
     unlock(play, b);
+    // A beaten blocker sometimes grabs.
+    if (c.off && !play.kick && play.rng() < 0.006) throwFlag(play, 'holding', play.los);
     if (play.rng() < 0.2 + (b.str - d.str) * 0.008) {
       setAct(d, 'stun', 1.4);
       emit(play, 'pancake', d, 0.5);
@@ -549,11 +625,10 @@ const CATCH_Z = 1.5;
 /** Height of a thrown ball. Lobs hang; bullets stay low enough to be reached on the way. */
 export function ballAt(b: Ball): { x: number; y: number; z: number } {
   const k = Math.min(1, b.t / b.time);
-  const peak = b.bullet ? 0.6 + b.time * 0.5 : 2 + b.time * 2.2;
   return {
     x: b.from[0] + (b.land[0] - b.from[0]) * k,
     y: b.from[1] + (b.land[1] - b.from[1]) * k,
-    z: RELEASE_Z + (CATCH_Z - RELEASE_Z) * k + 4 * peak * k * (1 - k),
+    z: RELEASE_Z + (CATCH_Z - RELEASE_Z) * k + 4 * b.peak * k * (1 - k),
   };
 }
 
@@ -587,7 +662,7 @@ function throwBall(play: Play, to: number, bullet: boolean) {
   const angle = play.rng() * Math.PI * 2;
   play.ball = {
     from: [qb.x, qb.y], land: [aim.x + Math.cos(angle) * miss, aim.y + Math.sin(angle) * miss],
-    t: 0, time: aim.time, to, bullet, tried: new Set(),
+    t: 0, time: aim.time, to, bullet, peak: bullet ? 0.6 + aim.time * 0.5 : 2 + aim.time * 2.2, tried: new Set(),
   };
   play.stage = 'air';
   qb.face = Math.atan2(aim.x - qb.x, aim.y - qb.y);
@@ -599,6 +674,7 @@ function throwBall(play: Play, to: number, bullet: boolean) {
 function flyBall(play: Play, dt: number) {
   const b = play.ball!;
   b.t += dt;
+  if (play.kick) { if (b.t >= b.time) fieldKick(play, b); return; }
   const at = ballAt(b);
   // A low ball can be tipped or stolen by anyone it passes close to.
   if (b.t > 0.12 && b.time - b.t > 0.15 && at.z < 2.6) {
@@ -612,6 +688,17 @@ function flyBall(play: Play, dt: number) {
     }
   }
   if (b.t >= b.time) resolveCatch(play, b);
+}
+
+function fieldKick(play: Play, b: Ball) {
+  const c = play.players[RETURNER];
+  const kick = play.kick!;
+  // The computer calls for a fair catch when the coverage is already on top of it.
+  if (kick.kind === 'punt' && kick.dead === null && !userHasBall(play) && pressure(play, c) < 6) kick.dead = b.land[1];
+  if (kick.dead !== null) return endPlay(play, 'dead');
+  play.los = c.y;
+  giveBall(play, c);
+  emit(play, 'catch', c);
 }
 
 /** Able to go for the ball: on his feet, and either loose or timing a swat or pick. */
@@ -641,6 +728,9 @@ function resolveCatch(play: Play, b: Ball) {
     checkDead(play, r);
     return;
   }
+  // Hitting the receiver without getting to the ball, worst of all after a badly timed jump.
+  const jumped = near.some((d) => d.act !== 'run');
+  if (crowd && inBounds && play.rng() < (jumped ? 0.2 : 0.07)) throwFlag(play, 'interference', spot.y);
   emit(play, 'drop', spot);
   endPlay(play, 'incomplete');
 }
@@ -691,6 +781,13 @@ function steered(play: Play, d: Player, input: Input, dt: number): boolean {
 const READ_TIME: Partial<Record<Role, number>> = { DL: 0, LB: 0.35, CB: 0.7, S: 0.5 };
 
 function moveDefender(play: Play, d: Player, dt: number) {
+  if (play.stage === 'air' && play.kick) {
+    // Stay in a lane on the way down, and give the returner room to catch it.
+    const [x, y] = play.ball!.land;
+    const lane = x + (d.x - x) * 0.75;
+    goTo(d, lane, y + (d.id === 21 ? 35 : 9), topSpeed(d) * 0.92, 20, dt);
+    return;
+  }
   if (play.stage === 'air') return playBall(play, d, dt);
   const runLook = play.stage !== 'pass' || (play.call.fake && play.t < (d.role === 'LB' ? 0.9 : d.role === 'S' ? 0.5 : 0));
   if (runLook) {
@@ -807,6 +904,10 @@ function tryTackle(play: Play, d: Player, c: Player) {
     d.vx = c.vx;
     d.vy = c.vy;
     emit(play, 'tackle', c, power);
+    if (c.off && play.rng() < 0.006 + power * 0.016) {
+      play.lost = play.rng() < 0.55;
+      emit(play, 'fumble', c, power);
+    }
     return;
   }
   if (d.lock !== null) return; // an arm tackle from inside a block that slid off
@@ -864,8 +965,10 @@ function checkDead(play: Play, c: Player) {
 
 function endPlay(play: Play, kind: Result['kind']) {
   const c = carrierOf(play);
-  const y = kind === 'incomplete' ? play.los : c.y;
-  const turnover = !c.off;
+  const y = kind === 'incomplete' ? play.los : kind === 'dead' ? play.kick!.dead! : c.y;
+  // A loose ball in the end zone still counts as a safety, not a turnover.
+  const fumble = play.lost && kind === 'tackle';
+  const turnover = !c.off || fumble;
   play.phase = 'dead';
   play.t = 0;
   play.result = {
@@ -874,6 +977,8 @@ function endPlay(play: Play, kind: Result['kind']) {
     // An interception in his own end zone comes out to the 20.
     spot: turnover && y >= 100 ? 80 : clamp(y, 1, 99),
     sack: kind === 'tackle' && play.stage === 'pass',
+    fumble,
+    flag: play.flag,
   };
   for (const p of play.players) {
     unlock(play, p);

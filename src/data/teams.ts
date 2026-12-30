@@ -7,6 +7,7 @@ export interface Team {
   offense: number;
   defense: number;
   speed: number;
+  kicking: number;
   colors: {
     primary: string;
     secondary: string;
@@ -20,11 +21,11 @@ export interface Team {
 
 export const TEAMS: Team[] = [
   {
-    id: 'saints', name: 'Saints', short: 'NO', offense: 99, defense: 95, speed: 99,
+    id: 'saints', name: 'Saints', short: 'NO', offense: 99, defense: 95, speed: 99, kicking: 92,
     colors: { primary: '#101820', secondary: '#d3bc8d', jersey: '#16191d', away: '#ffffff', pants: '#d3bc8d', helmet: '#d3bc8d' },
   },
   {
-    id: 'lsu', name: 'LSU', short: 'LSU', offense: 84, defense: 82, speed: 78,
+    id: 'lsu', name: 'LSU', short: 'LSU', offense: 84, defense: 82, speed: 78, kicking: 80,
     colors: { primary: '#461d7c', secondary: '#fdd023', jersey: '#461d7c', away: '#ffffff', pants: '#fdd023', helmet: '#fdd023' },
   },
 ];

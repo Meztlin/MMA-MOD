@@ -1,6 +1,5 @@
-// Computer decisions: where to run, when to throw, which play to call.
+// Computer players: where to run and when to throw. Play calling is in coach.ts.
 import { FIELD_W, canMove, clamp, dist, heading, leadTarget, pressure, type Input, type Move, type Play, type Player } from './play';
-import { DEFENSE, OFFENSE, type DefPlay, type OffPlay } from './playbook';
 
 const ANGLES = [0, 0.3, -0.3, 0.6, -0.6, 0.95, -0.95, 1.35, -1.35];
 const MOVES: Move[] = ['juke', 'spin', 'stiff'];
@@ -63,14 +62,3 @@ export function cpuQuarterback(play: Play, qb: Player): Input {
   }
   return input;
 }
-
-// shortcut: plays are picked at random by type; stage c adds down, distance, score and clock.
-export function callOffense(rng: () => number): OffPlay {
-  const kind = rng() < 0.45 ? 'run' : 'pass';
-  const options = OFFENSE.filter((p) => p.kind === kind);
-  return options[Math.floor(rng() * options.length)];
-}
-export function callDefense(rng: () => number): DefPlay {
-  return DEFENSE[Math.floor(rng() * DEFENSE.length)];
-}
-

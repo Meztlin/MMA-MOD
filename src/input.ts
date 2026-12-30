@@ -1,13 +1,13 @@
 import type { DefAct, Input, Move } from './sim/play';
 
 const MOVES = ['juke', 'spin', 'stiff'];
-const ACTS = ['tackle', 'dive', 'swat', 'pick', 'switch'];
+const ACTS = ['tackle', 'dive', 'swat', 'pick', 'switch', 'fair'];
 /** Holding a receiver this long throws a bullet; letting go sooner throws a lob. */
 const BULLET_MS = 190;
 
 const STICK_RADIUS = 46;
 const KEYS: Record<string, string[]> = {
-  KeyJ: ['juke', 'tackle'], KeyK: ['spin', 'dive'], KeyL: ['stiff', 'switch'], KeyU: ['swat'], KeyI: ['pick'], Space: ['go'], Enter: ['go'],
+  KeyJ: ['juke', 'tackle'], KeyK: ['spin', 'dive'], KeyL: ['stiff', 'switch'], KeyU: ['swat'], KeyI: ['pick', 'fair'], Space: ['go'], Enter: ['go'],
 };
 
 interface Options {

@@ -1,4 +1,4 @@
-import { DEFENSE, FORMATIONS, OFFENSE, ROUTES, defenseSpots, type DefPlay, type OffPlay, type Route } from './sim/playbook';
+import { FORMATIONS, ROUTES, defenseSpots, type DefPlay, type OffPlay, type Route } from './sim/playbook';
 import { RECEIVER_COLORS } from './render';
 
 // Diagrams use yards from the ball, flipped so downfield is up.
@@ -36,17 +36,23 @@ function defenseArt(p: DefPlay): string {
   }).join(''));
 }
 
-/** Fill the play-call screen and report the choice. */
-export function showCalls(cards: HTMLElement, side: 'offense' | 'defense', choose: (id: string) => void) {
-  const list = side === 'offense' ? OFFENSE : DEFENSE;
+export interface Extra { id: string; name: string; hint: string }
+
+/** Fill the play-call screen and report the choice. `extras` are kicks and other special choices, shown first. */
+export function showCalls(cards: HTMLElement, list: (OffPlay | DefPlay)[], extras: Extra[], choose: (id: string) => void) {
   cards.innerHTML = `<svg width="0" height="0" style="position:absolute"><marker id="tip" viewBox="0 0 4 4" refX="2" refY="2" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L4 2L0 4z" fill="context-stroke"/></marker></svg>`;
-  for (const p of list) {
+  const add = (id: string, kind: string, html: string) => {
     const b = document.createElement('button');
-    b.dataset.play = p.id;
-    b.className = 'kind' in p ? p.kind : 'def';
-    b.innerHTML = 'kind' in p ? `${offenseArt(p)}<span>${p.name}</span>` : `${defenseArt(p)}<span>${p.name}</span><small>${p.hint}</small>`;
-    b.addEventListener('click', () => choose(p.id));
+    b.dataset.play = id;
+    b.className = kind;
+    b.innerHTML = html;
+    b.addEventListener('click', () => choose(id));
     cards.append(b);
+  };
+  for (const e of extras) add(e.id, 'kick', `${e.name}<small>${e.hint}</small>`);
+  for (const p of list) {
+    if ('kind' in p) add(p.id, p.kind, `${offenseArt(p)}<span>${p.name}</span>`);
+    else add(p.id, 'def', `${defenseArt(p)}<span>${p.name}</span><small>${p.hint}</small>`);
   }
   cards.scrollLeft = 0;
 }

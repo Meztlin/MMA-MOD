@@ -31,6 +31,7 @@ export const FORMATIONS = {
   Ace: [['QB', 0, -1.8, 9], ['TE', 5.1, -0.9, 82], ['HB', 0, -6.8, 28], ['WR', -19, -0.8, 13], ['WR', 19, -1.6, 80], ['WR', -9, -1.6, 11]],
   Shotgun: [['QB', 0, -5.5, 9], ['WR', -10, -1.6, 11], ['HB', 2.2, -5.7, 28], ['WR', -20, -0.8, 13], ['WR', 20, -0.8, 80], ['WR', 10, -1.6, 17]],
   Trips: [['QB', 0, -5.5, 9], ['WR', 8, -1.6, 17], ['WR', 13.5, -1.6, 11], ['WR', 20, -0.8, 80], ['WR', -19, -0.8, 13], ['HB', -2.2, -5.7, 28]],
+  Kick: [['QB', 0, -7, 9], ['TE', 5.1, -0.9, 82], ['TE', -5.1, -0.9, 85], ['HB', -2.2, -9.2, 3], ['TE', 6.6, -1.8, 88], ['TE', -6.6, -1.8, 87]],
 } satisfies Record<string, Spot[]>;
 
 export interface OffPlay {
@@ -65,6 +66,10 @@ export const OFFENSE: OffPlay[] = [
   { id: 'pa-post', name: 'Play-Action Post', kind: 'pass', formation: 'I-Form', jobs: ['drag', 'block', 'flat', 'post', 'go'], fake: true },
   { id: 'screen', name: 'HB Screen', kind: 'pass', formation: 'Shotgun', jobs: ['go', 'screen', 'go', 'go', 'go'], screen: true },
 ];
+
+/** Special teams: never on the play-call list, just how the engine lines people up. */
+export const FIELD_GOAL: OffPlay = { id: 'fieldgoal', name: 'Field Goal', kind: 'run', formation: 'Kick', mesh: [0, -7] };
+export const RETURN: OffPlay = { id: 'return', name: 'Return', kind: 'run', formation: 'Kick' };
 
 const FRONTS = {
   '4-3': [
