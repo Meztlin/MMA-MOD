@@ -456,3 +456,5 @@ $('#timeout').addEventListener('click', () => { game = callTimeout(game, USER); 
 
 renderer.reset(scene.play);
 requestAnimationFrame(frame);
+// The page loads with this off: the art has to arrive before a game can start.
+$<HTMLButtonElement>('#play').disabled = false;

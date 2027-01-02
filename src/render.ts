@@ -1,3 +1,4 @@
+import { CELL, FRAMES, cell, stadium, stands, uniform, type Frame } from './art';
 import type { Team } from './data/teams';
 import { FIELD_W, RETURNER, ballAt, carrierOf, clamp, heading, userHasBall, type Play, type Player } from './sim/play';
 
@@ -38,7 +39,6 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   let frameTime = 1 / 60;
   /** `zoom` above 1 pulls the camera up and back to show more field. */
   const cam = { x: FIELD_W / 2, y: 0, zoom: 1 };
-  const crowd = g.createPattern(makeCrowd(), 'repeat')!;
   /** Each player's fall, 0 standing to 1 flat, so going down is animated. */
   const tilt = new Map<number, number>();
   const stride = new Map<number, number>();
@@ -51,6 +51,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     canvas.height = Math.round(H * ratio);
     focal = Math.min(H * 1.12, W * 0.62);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.imageSmoothingQuality = 'medium';
   }
   addEventListener('resize', resize);
   resize();
@@ -98,30 +99,46 @@ export function createRenderer(canvas: HTMLCanvasElement) {
   }
 
   function drawStadium() {
-    const sky = g.createLinearGradient(0, 0, 0, H * 0.3);
-    sky.addColorStop(0, '#6db4e8');
-    sky.addColorStop(1, '#cfe8f7');
-    g.fillStyle = sky;
+    g.fillStyle = '#4d86bb';
     g.fillRect(0, 0, W, H);
-    // End-zone stands
-    const l = project(-14, 122), r = project(FIELD_W + 14, 122);
-    const top = project(0, 134, 20).y;
-    g.fillStyle = crowd;
-    g.fillRect(l.x, top, r.x - l.x, l.y - top);
-    // Sideline stands, in rows so they recede with the field
+    // End-zone stands and sky. The wall's foot sits on the back edge of the turf, with mirrored copies filling the corners.
+    const foot = project(FIELD_W / 2, 122);
+    const w = foot.s * 84, h = (w * stadium.height) / stadium.width;
+    for (const side of [-1, 0, 1]) {
+      const x = foot.x + side * w;
+      if (x + w / 2 < 0 || x - w / 2 > W) continue;
+      g.save();
+      g.translate(x, foot.y - h);
+      if (side) g.scale(-1, 1);
+      g.drawImage(stadium, -w / 2 - 0.5, 0, w + 1, h);
+      g.restore();
+    }
+    // Sideline stands, one upright slice at a time so the crowd recedes with the field.
+    const slice = 6, yards = 30;
     for (const side of [-1, 1]) {
-      const base = side < 0 ? -14 : FIELD_W + 14;
-      const lo = nearY();
-      const a = project(base, lo), b = project(base, 122), c = project(base + side * 16, 122, 18), d = project(base + side * 16, lo, 18);
-      g.beginPath();
-      g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.lineTo(d.x, d.y);
-      g.fill();
+      const low = side < 0 ? -14 : FIELD_W + 14, high = low + side * 14;
+      const corner = project(low, 122).x;
+      const from = side < 0 ? 0 : Math.max(0, corner), to = side < 0 ? Math.min(W, corner) : W;
+      for (let x = from; x < to; x += slice) {
+        const wide = Math.min(slice, to - x), dx = x + wide / 2 - W / 2;
+        const along = (edge: number, z: number) => {
+          const depth = ((edge - cam.x) * focal) / dx, dz = z - CAM_H * cam.zoom;
+          const dy = (depth + dz * SIN) / COS;
+          return { y: cam.y + dy, sy: H * 0.5 - ((dy * SIN + dz * COS) * focal) / depth, s: focal / depth };
+        };
+        const bottom = along(low, 0), top = along(high, 19);
+        const u = ((bottom.y + 400) % yards) / yards;
+        // How much of the picture this slice spans: more where the stand runs away from us.
+        const span = Math.min(stands.width / 4, (Math.abs(along(low, 0).y - (cam.y + (((low - cam.x) * focal) / (dx + wide) - CAM_H * cam.zoom * SIN) / COS)) / yards) * stands.width);
+        const sx = Math.min(u * stands.width, stands.width - span - 1);
+        g.drawImage(stands, sx, 0, Math.max(1, span), stands.height, x, top.sy, wide + 0.6, bottom.sy - top.sy);
+      }
     }
   }
 
   function drawField(near: Team, far: Team) {
     quad(-14, -22, FIELD_W + 14, 122, '#3b7f37');
-    for (let y = -10; y < 110; y += 5) quad(0, y, FIELD_W, y + 5, (y / 5) % 2 ? '#3f9440' : '#46a047');
+    for (let y = -10; y < 110; y += 5) quad(0, y, FIELD_W, y + 5, (y / 5) % 2 ? '#35843a' : '#479f48');
     quad(0, -10, FIELD_W, 0, near.colors.primary);
     quad(0, 100, FIELD_W, 110, far.colors.primary);
     fieldText(near.name.toUpperCase(), FIELD_W / 2, -5, 8, near.colors.secondary);
@@ -146,6 +163,16 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       fieldText(`${n[0]} ${n[1]}`, 11, y, 2.6, white, -Math.PI / 2);
       fieldText(`${n[0]} ${n[1]}`, FIELD_W - 11, y, 2.6, white, Math.PI / 2);
     }
+  }
+
+  /** Afternoon light: bright downfield, darker at our feet. */
+  function drawLight() {
+    const light = g.createLinearGradient(0, H * 0.15, 0, H);
+    light.addColorStop(0, 'rgba(255,244,200,.16)');
+    light.addColorStop(0.35, 'rgba(255,244,200,.04)');
+    light.addColorStop(1, 'rgba(0,24,10,.3)');
+    g.fillStyle = light;
+    g.fillRect(0, H * 0.15, W, H * 0.85);
   }
 
   function drawGoalpost() {
@@ -273,104 +300,59 @@ export function createRenderer(canvas: HTMLCanvasElement) {
 
     const face = p.face + (p.act === 'spin' ? (0.44 - p.t) * 14.3 : 0);
     const sf = Math.sin(face), cf = Math.cos(face);
-    const tl = lean * 1.45 + Math.min(0.22, speed * 0.022);
-    const st = Math.sin(tl), ct = Math.cos(tl);
-    const roll = p.act === 'juke' ? Math.sign(p.vx) * 0.35 : p.act === 'stun' ? Math.sin(time * 22) * 0.2 : 0;
-    // Body-relative yards (right, forward, up) to screen, so one figure works from every angle.
-    const at3 = (r: number, f: number, u: number) => {
-      const f2 = f * ct + u * st;
-      const u2 = u * ct - f * st * 0.3;
-      const dx = r * cf + f2 * sf + u2 * roll;
-      const dy = -r * sf + f2 * cf;
-      return { x: at.x + dx * s, y: at.y - (u2 * 0.95 + dy * 0.38) * s, dy };
-    };
-    type P3 = ReturnType<typeof at3>;
-    const limb = (a: P3, b: P3, c: P3, width: number, color: string) => {
-      g.strokeStyle = color;
-      g.lineWidth = width * s;
-      g.beginPath();
-      g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y);
-      g.stroke();
-    };
-    g.lineCap = g.lineJoin = 'round';
-
-    const jersey = visiting ? t.colors.away : t.colors.jersey;
-    const trim = visiting ? t.colors.primary : t.colors.secondary;
-    const skin = ['#8d5a3b', '#6b4229', '#c98f6a', '#54341f'][p.id % 4];
     const idle = speed < 0.7;
-    const set = idle && p.t === 0 && p.act === 'run' && (p.role === 'OL' || p.role === 'DL') ? 0.3 : 0;
-    const swing = idle ? 0 : Math.sin(step) * Math.min(0.55, 0.15 + speed * 0.05);
-    const lift = (k: number) => (idle ? 0 : Math.max(0, Math.cos(step) * k) * 0.28);
+    const away = cf >= 0;
+    const beat = Math.floor(step / (Math.PI / 2)) & 3;
+    let frame: Frame, flip = false;
+    if (lean > 0.25) {
+      frame = lean > 0.7 && p.act !== 'dive' ? FRAMES.down : FRAMES.dive;
+      flip = sf < 0;
+    } else if (reaching) frame = FRAMES.reach;
+    else if (p.act === 'throw') frame = FRAMES.throwBack;
+    else if (p.lock !== null || p.act === 'lunge') frame = away ? FRAMES.blockBack : FRAMES.blockFront;
+    else if (idle && p.t === 0 && p.act === 'run' && (p.role === 'OL' || p.role === 'DL')) frame = away ? FRAMES.setBack : FRAMES.setFront;
+    else if (idle) frame = away ? FRAMES.standBack : FRAMES.standFront;
+    else if (Math.abs(sf) > 0.72) {
+      frame = FRAMES.side[beat];
+      flip = sf < 0;
+    } else {
+      // Two drawings and their mirror images make the four steps of a full stride.
+      frame = (away ? FRAMES.back : FRAMES.front)[beat & 1];
+      flip = beat > 1;
+    }
 
-    const hipU = 0.92 - set * 0.5;
-    const leg = (r: number, k: number) => {
-      const foot = at3(r * 1.25, swing * k, 0.05 + lift(k));
-      limb(at3(r, 0, hipU), at3(r * 1.1, swing * k * 0.5 + 0.12 + set * 0.5, 0.5 + lift(k) * 0.6), foot, 0.21, t.colors.pants);
-      g.fillStyle = '#17191c';
-      g.beginPath(); g.ellipse(foot.x, foot.y, s * 0.12, s * 0.08, 0, 0, 7); g.fill();
-    };
-    if (sf > 0) { leg(-0.15, -1); leg(0.15, 1); } else { leg(0.15, 1); leg(-0.15, -1); }
-
-    const chest = set * 1.1;
-    const shU = 1.46 - set * 0.8;
-    const shoulder = (r: number) => at3(r, chest, shU);
-    const arm = (r: number, k: number) => {
-      const sh = shoulder(r);
-      let elbow: P3, hand: P3;
-      if (hasBall && r > 0) { elbow = at3(0.36, chest - 0.1, 1.12); hand = at3(0.2, chest + 0.24, 1.12); }
-      else if (p.act === 'stiff' && r < 0) { elbow = at3(-0.42, 0.4, 1.4); hand = at3(-0.45, 0.85, 1.45); }
-      else if (reaching || (p.act === 'throw' && r > 0)) { elbow = at3(r * 1.1, 0.15, 1.75); hand = at3(r * 0.8, 0.25, 2.15); }
-      else if (p.lock !== null || p.act === 'dive' || p.act === 'lunge') { elbow = at3(r * 1.3, 0.3, 1.2); hand = at3(r * 0.8, 0.65, 1.4); }
-      else if (set) { elbow = at3(r * 1.1, chest + 0.1, 0.75); hand = at3(r * 0.7, chest + 0.2, 0.4); }
-      else { elbow = at3(r * 1.25, -swing * k * 0.6, 1.13); hand = at3(r * 1.1, -swing * k + 0.22, 1.05); }
-      limb(sh, elbow, hand, 0.15, skin);
-      limb(sh, { ...sh, x: (sh.x + elbow.x) / 2, y: (sh.y + elbow.y) / 2 }, sh, 0.22, jersey);
-      if (hasBall && r > 0) {
-        g.fillStyle = '#8a4a20';
-        g.beginPath(); g.ellipse(hand.x, hand.y, s * 0.19, s * 0.12, -0.5, 0, 7); g.fill();
-      }
-    };
-    // Draw whichever arm is farther from the camera first.
-    const near = sf > 0 ? 1 : -1;
-    arm(-0.33 * near, -near);
-
-    const a = shoulder(-0.27), b = shoulder(0.27), c = at3(0.17, 0, hipU + 0.05), d = at3(-0.17, 0, hipU + 0.05);
-    g.fillStyle = g.strokeStyle = jersey;
-    g.lineWidth = s * 0.2;
-    g.beginPath();
-    g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(c.x, c.y); g.lineTo(d.x, d.y);
-    g.closePath(); g.fill(); g.stroke();
-    if (Math.abs(cf) > 0.45 && lean < 0.4 && s > 16) {
-      g.fillStyle = trim;
-      g.font = `800 ${s * 0.42}px "Arial Narrow", Arial, sans-serif`;
+    const k = (s * 2.05) / CELL.tall;
+    const roll = p.act === 'juke' ? Math.sign(p.vx) * 0.3 : p.act === 'stun' ? Math.sin(time * 22) * 0.12 : 0;
+    const [sx, sy] = cell(frame.at);
+    const turn = flip ? -1 : 1;
+    g.save();
+    g.translate(at.x, at.y - (idle ? 0 : Math.abs(Math.sin(step)) * s * 0.05));
+    g.rotate(roll);
+    g.scale(k, k);
+    g.save();
+    g.scale(turn, 1);
+    g.drawImage(uniform(t, visiting, p.id), sx, sy, CELL.w, CELL.h, -CELL.w / 2, CELL.foot - CELL.h, CELL.w, CELL.h);
+    g.restore();
+    if (frame.num && s > 14) {
+      const [x, up, size] = frame.num;
+      g.fillStyle = visiting ? t.colors.primary : t.colors.secondary;
+      g.font = `800 ${size}px "Arial Narrow", Arial, sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(String(p.num), (a.x + b.x + c.x + d.x) / 4, (a.y + b.y + c.y + d.y) / 4, s * 0.55 * Math.abs(cf));
+      g.fillText(String(p.num), x * turn, -up);
     }
-    arm(0.33 * near, near);
-
-    const head = at3(0, chest + 0.1, shU + 0.32);
-    g.fillStyle = t.colors.helmet;
-    g.beginPath(); g.arc(head.x, head.y, s * 0.235, 0, 7); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,.35)';
-    g.lineWidth = Math.max(1, s * 0.03);
-    g.stroke();
-    if (cf < 0.5) {
-      const mask = at3(0, chest + 0.3, shU + 0.24);
-      g.fillStyle = skin;
-      g.beginPath(); g.ellipse(mask.x, mask.y, s * (0.08 + 0.07 * Math.abs(cf)), s * 0.11, 0, 0, 7); g.fill();
-      g.strokeStyle = '#e8e8e8';
-      g.lineWidth = Math.max(1, s * 0.04);
+    if (hasBall && lean < 0.25 && p.act !== 'throw') {
+      // Tucked at the hip on the side he is heading, or in front of the chest when he faces us.
+      const sideways = Math.abs(sf) > 0.72 && !idle;
+      g.fillStyle = '#8a4a20';
+      g.strokeStyle = '#3d1f0c';
+      g.lineWidth = 2;
       g.beginPath();
-      g.moveTo(mask.x - s * 0.13, mask.y + s * 0.02); g.lineTo(mask.x + s * 0.13, mask.y + s * 0.02);
-      g.moveTo(mask.x - s * 0.1, mask.y + s * 0.1); g.lineTo(mask.x + s * 0.1, mask.y + s * 0.1);
+      g.ellipse(sideways ? 26 * turn : away ? 36 : -24, -122, 17, 11, -0.5, 0, 7);
+      g.fill();
       g.stroke();
-    } else {
-      const crown = at3(0, chest + 0.1, shU + 0.54), back = at3(0, chest - 0.1, shU + 0.24);
-      g.strokeStyle = t.colors.primary;
-      g.lineWidth = s * 0.07;
-      g.beginPath(); g.moveTo(crown.x, crown.y); g.lineTo(back.x, back.y); g.stroke();
     }
+    g.restore();
   }
 
   function aimCamera(play: Play) {
@@ -432,6 +414,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       if (scene.shake > 0) g.translate(Math.sin(scene.time * 90) * scene.shake * 7, Math.cos(scene.time * 71) * scene.shake * 7);
       drawStadium();
       drawField(offense, defense);
+      drawLight();
       if (!play.kick) quad(0, play.los - 0.1, FIELD_W, play.los + 0.1, '#2f6bff');
       if (scene.marker !== null) quad(0, scene.marker - 0.12, FIELD_W, scene.marker + 0.12, '#ffd84a');
       if (play.phase === 'pre' && !play.kick && play.call.formation !== 'Kick') drawPlayArt(play);
@@ -468,22 +451,4 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       g.restore();
     },
   };
-}
-
-function makeCrowd(): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#39404a';
-  g.fillRect(0, 0, 128, 128);
-  const shirts = ['#d3bc8d', '#16191d', '#ffffff', '#d3bc8d', '#461d7c', '#fdd023'];
-  for (let y = 0; y < 128; y += 8) {
-    for (let x = 0; x < 128; x += 8) {
-      g.fillStyle = shirts[(Math.random() * shirts.length) | 0];
-      g.fillRect(x + 1, y + 4, 6, 4);
-      g.fillStyle = '#a8714d';
-      g.fillRect(x + 2.5, y + 1, 3, 3);
-    }
-  }
-  return c;
 }

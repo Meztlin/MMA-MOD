@@ -55,7 +55,7 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
   border: 2px dashed #ffffffa0; display: grid; place-items: center; text-align: center; padding: 14px; font-size: 14px; font-weight: 600;
 }
 
-#start, #rotate { position: fixed; inset: 0; background: #101820e8; display: grid; place-content: center; justify-items: center; text-align: center; padding: 24px; }
+#start, #rotate { position: fixed; inset: 0; background: #101820; display: grid; place-content: center; justify-items: center; text-align: center; padding: 24px; }
 #start h1 { font-size: min(14vh, 60px); line-height: 1; margin: 0; color: #d3bc8d; }
 #start > p, #start details p { font-size: 17px; max-width: 26em; line-height: 1.4; }
 #start > div button { font: inherit; font-size: 22px; font-weight: 800; margin: 4px; padding: 12px 30px; border: 0; border-radius: 6px; background: #d3bc8d; color: #101820; }
@@ -111,3 +111,5 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
 .aim u { left: 42%; width: 16%; }
 .aim i { width: 5px; margin-left: -2px; }
 #start { overflow-y: auto; touch-action: pan-y; }
+#start { background: linear-gradient(#10182070, #101820c0), url(./art/title.webp) center / cover #101820; }
+#start > div button:disabled { opacity: .5; }
